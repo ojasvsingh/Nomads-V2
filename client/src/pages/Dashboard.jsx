@@ -5,6 +5,7 @@ import { getMe } from '../api/auth'
 import { getMemories } from '../api/memories'
 import { getVisitedCountries } from '../api/map'
 import MemoryCard from '../components/MemoryCard'
+import { formatDate } from '../utils/dates'
 import './Dashboard.css'
 
 export default function Dashboard() {
@@ -61,7 +62,7 @@ export default function Dashboard() {
           <span className="stat-value stat-value-sm">{mostRecent ? mostRecent.title : '—'}</span>
           <span className="stat-label">
             {mostRecent
-              ? `Most Recent · ${mostRecent.country} · ${new Date(mostRecent.visitedAt).toLocaleDateString()}`
+              ? `Most Recent · ${mostRecent.country} · ${formatDate(mostRecent.visitedAt)}`
               : 'Most Recent Trip'}
           </span>
         </div>

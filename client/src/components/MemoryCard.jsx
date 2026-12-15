@@ -1,5 +1,6 @@
 import { useNavigate } from 'react-router-dom'
 import { getFlagEmoji } from '../utils/countries'
+import { formatDate } from '../utils/dates'
 import './MemoryCard.css'
 
 // stable pseudo-random rotation per card so the scrapbook feel
@@ -40,7 +41,7 @@ export default function MemoryCard({ memory, onDelete }) {
           {getFlagEmoji(memory.countryCode)} {memory.country}
         </p>
         <p className="memory-card-date">
-          {new Date(memory.visitedAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}
+          {formatDate(memory.visitedAt, { year: 'numeric', month: 'short', day: 'numeric' })}
         </p>
       </div>
       {onDelete && (

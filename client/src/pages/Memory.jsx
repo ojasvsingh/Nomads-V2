@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { getMemory, deleteMemory } from '../api/memories'
 import { getFlagEmoji } from '../utils/countries'
+import { formatDate } from '../utils/dates'
 import './Memory.css'
 
 export default function Memory() {
@@ -63,12 +64,12 @@ export default function Memory() {
             <h1>{memory.title}</h1>
             <p className="memory-detail-meta">
               {getFlagEmoji(memory.countryCode)} {memory.country} ·{' '}
-              {new Date(memory.visitedAt).toLocaleDateString(undefined, {
+              {formatDate(memory.visitedAt, {
                 year: 'numeric',
                 month: 'long',
                 day: 'numeric'
               })}
-              {memory.visitedAtEnd && ` – ${new Date(memory.visitedAtEnd).toLocaleDateString(undefined, {
+              {memory.visitedAtEnd && ` – ${formatDate(memory.visitedAtEnd, {
                 year: 'numeric',
                 month: 'long',
                 day: 'numeric'

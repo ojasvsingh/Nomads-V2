@@ -3,12 +3,13 @@ import { useParams, useNavigate, Link } from 'react-router-dom'
 import { getTrip, updateTrip, deleteTrip } from '../api/trips'
 import { uploadPhotos } from '../api/memories'
 import { getFlagEmoji, getCountryName } from '../utils/countries'
+import { formatDate as formatUTCDate } from '../utils/dates'
 import MemoryCard from '../components/MemoryCard'
 import CountryMultiSelect from '../components/CountryMultiSelect'
 import './Trip.css'
 
 function formatDate(date) {
-  return new Date(date).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })
+  return formatUTCDate(date, { year: 'numeric', month: 'long', day: 'numeric' })
 }
 
 export default function Trip() {

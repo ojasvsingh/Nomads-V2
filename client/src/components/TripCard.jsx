@@ -1,12 +1,11 @@
 import { useNavigate } from 'react-router-dom'
 import { getFlagEmoji, getCountryName } from '../utils/countries'
+import { formatDate } from '../utils/dates'
 import './TripCard.css'
 
 function formatRange(startDate, endDate) {
-  const start = new Date(startDate)
-  const end = new Date(endDate)
-  const startStr = start.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
-  const endStr = end.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+  const startStr = formatDate(startDate, { month: 'short', day: 'numeric' })
+  const endStr = formatDate(endDate, { month: 'short', day: 'numeric', year: 'numeric' })
   return `${startStr} – ${endStr}`
 }
 

@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useMemo } from 'react'
 import { COUNTRY_LIST, getCountryName } from '../utils/countries'
 import { uploadPhotos } from '../api/memories'
 import { getTrips } from '../api/trips'
+import { formatDate } from '../utils/dates'
 import './MemoryForm.css'
 
 const TODAY = new Date().toISOString().split('T')[0]
@@ -168,7 +169,7 @@ export default function MemoryForm({ initialValues, onSubmit, submitLabel, error
           <option value="">None / Standalone</option>
           {sortedTrips.map((trip) => (
             <option key={trip.id} value={trip.id}>
-              {trip.name} · {(trip.countryCodes || []).map(getCountryName).join(', ')} · {new Date(trip.startDate).toLocaleDateString(undefined, { year: 'numeric', month: 'short' })}
+              {trip.name} · {(trip.countryCodes || []).map(getCountryName).join(', ')} · {formatDate(trip.startDate, { year: 'numeric', month: 'short' })}
             </option>
           ))}
         </select>
