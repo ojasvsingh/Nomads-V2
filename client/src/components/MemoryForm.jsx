@@ -14,7 +14,7 @@ export default function MemoryForm({ initialValues, onSubmit, submitLabel, error
     visitedAt: initialValues?.visitedAt || '',
     visitedAtEnd: initialValues?.visitedAtEnd || '',
     description: initialValues?.description || '',
-    isPublic: initialValues?.isPublic ?? true,
+    isPublic: initialValues?.isPublic ?? false,
     tripId: initialValues?.tripId ? String(initialValues.tripId) : ''
   })
 
