@@ -7,6 +7,7 @@ const tripRoutes = require('./routes/trips')
 const mapRoutes = require('./routes/map')
 const exploreRoutes = require('./routes/explore')
 const uploadRoutes = require('./routes/upload')
+const placesRoutes = require('./routes/places')
 
 //create express app and accept requests from react app
 const app = express()
@@ -25,3 +26,4 @@ app.use('/api/trips', tripRoutes)
 app.use('/api/map', mapRoutes)
 app.use('/api/explore', exploreRoutes)
 app.use('/api/upload', uploadRoutes)
+app.use('/api/places', placesRoutes)

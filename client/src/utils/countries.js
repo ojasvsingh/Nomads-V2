@@ -47,3 +47,10 @@ export function getFlagEmoji(alpha3) {
     .toUpperCase()
     .replace(/./g, (char) => String.fromCodePoint(127397 + char.charCodeAt(0)))
 }
+
+// converts an ISO 3166-1 alpha-2 code (e.g. "PT", as geocoders return) to the
+// alpha-3 code the app uses (e.g. "PRT"); returns null if unknown
+export function alpha2ToAlpha3(alpha2) {
+  if (typeof alpha2 !== 'string') return null
+  return countries.alpha2ToAlpha3(alpha2.toUpperCase()) || null
+}

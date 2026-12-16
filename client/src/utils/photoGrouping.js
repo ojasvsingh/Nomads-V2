@@ -168,3 +168,15 @@ export function formatCoords({ lat, lon }, decimals = 2) {
   const ew = lon >= 0 ? 'E' : 'W'
   return `${Math.abs(lat).toFixed(decimals)}°${ns}, ${Math.abs(lon).toFixed(decimals)}°${ew}`
 }
+
+// Rounds to 2 decimals (about 1 km), the precision used for place lookups so
+// exact photo locations are never sent anywhere.
+export function roundCoords({ lat, lon }) {
+  return { lat: Math.round(lat * 100) / 100 + 0, lon: Math.round(lon * 100) / 100 + 0 }
+}
+
+// Stable key for a place lookup, e.g. "38.72,-9.14".
+export function placeKey(coords) {
+  const r = roundCoords(coords)
+  return `${r.lat.toFixed(2)},${r.lon.toFixed(2)}`
+}

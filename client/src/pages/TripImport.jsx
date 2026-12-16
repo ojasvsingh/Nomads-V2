@@ -1,11 +1,16 @@
 import { useState, useRef, useEffect, useMemo } from 'react'
 import exifr from 'exifr'
-import { groupPhotos, pickTakenAt, pickLocation, formatCoords } from '../utils/photoGrouping'
+import { groupPhotos, pickTakenAt, pickLocation, formatCoords, roundCoords, placeKey } from '../utils/photoGrouping'
 import { formatDate } from '../utils/dates'
+import { alpha2ToAlpha3, getFlagEmoji, getCountryName } from '../utils/countries'
+import { reversePlaces } from '../api/places'
 import './TripImport.css'
 
 const MAX_PHOTOS = 100
 const READ_CONCURRENCY = 4
+// Places per request. The server looks up about one new place per second,
+// so small batches let names appear as they arrive.
+const PLACE_BATCH = 10
 
 // Raw values only: dates stay as the camera wrote them, with no time zone
 // conversion. Only the blocks that hold capture dates and GPS are read.
@@ -35,6 +40,9 @@ export default function TripImport() {
   const fileInputRef = useRef(null)
   const runRef = useRef(0)
   const urlsRef = useRef([])
+  // Place lookups by placeKey: { status: 'loading' | 'done' | 'failed', place }
+  const [places, setPlaces] = useState({})
+  const placeRunRef = useRef(0)
 
   // Release every thumbnail URL from the current batch.
   const releaseUrls = () => {
@@ -110,6 +118,50 @@ export default function TripImport() {
   }
 
   const { groups, unsorted } = useMemo(() => groupPhotos(photos), [photos])
+
+  // Looks up place names for the given keys, in small batches. Only rounded
+  // coordinates are sent. Results from an older batch of photos are ignored.
+  const lookUpPlaces = async (keys, run) => {
+    setPlaces((prev) => {
+      const next = { ...prev }
+      keys.forEach((k) => { next[k] = { status: 'loading' } })
+      return next
+    })
+    for (let i = 0; i < keys.length; i += PLACE_BATCH) {
+      const batch = keys.slice(i, i + PLACE_BATCH)
+      const coords = batch.map((k) => {
+        const [lat, lon] = k.split(',').map(Number)
+        return { lat, lon }
+      })
+      let results
+      try {
+        results = (await reversePlaces(coords)).data.results
+      } catch {
+        results = batch.map(() => null)
+      }
+      if (run !== placeRunRef.current) return
+      setPlaces((prev) => {
+        const next = { ...prev }
+        batch.forEach((k, j) => {
+          next[k] = results[j] ? { status: 'done', place: results[j] } : { status: 'failed' }
+        })
+        return next
+      })
+    }
+  }
+
+  // New groups: look up every distinct place once.
+  useEffect(() => {
+    const run = ++placeRunRef.current
+    setPlaces({})
+    const keys = [...new Set(groups.filter((g) => g.center).map((g) => placeKey(g.center)))]
+    if (keys.length) lookUpPlaces(keys, run)
+    return () => { placeRunRef.current++ }
+  }, [groups])
+
+  const retryPlace = (key) => lookUpPlaces([key], placeRunRef.current)
+  const findingPlaces = Object.values(places).some((p) => p.status === 'loading')
+  const anyPlaces = groups.some((g) => g.center)
   const reading = progress !== null
   const guessedCount = groups.reduce((n, g) => n + g.photos.filter((p) => p.locationGuessed).length, 0)
 
@@ -169,6 +221,7 @@ export default function TripImport() {
               {groups.length === 1 ? 'stop' : 'stops'}
               {unsorted.length > 0 && ` · ${unsorted.length} unsorted`}
               {guessedCount > 0 && ` · ${guessedCount} with a guessed location`}
+              {findingPlaces && ' · Finding places…'}
             </p>
             <button type="button" className="btn btn-secondary btn-sm" onClick={reset}>
               Choose Different Photos
@@ -186,7 +239,13 @@ export default function TripImport() {
                   <div>
                     <h2>{formatDate(`${group.day}T00:00:00Z`, { weekday: 'short', year: 'numeric', month: 'long', day: 'numeric' })}</h2>
                     <p className="trip-import-group-meta">
-                      {group.placeKnown ? formatCoords(group.center) : 'Unknown place'}
+                      {group.placeKnown ? (
+                        <PlaceLabel
+                          coords={group.center}
+                          lookup={places[placeKey(group.center)]}
+                          onRetry={() => retryPlace(placeKey(group.center))}
+                        />
+                      ) : 'Unknown place'}
                       {' · '}
                       {group.startTime === group.endTime ? group.startTime : `${group.startTime}–${group.endTime}`}
                     </p>
@@ -199,6 +258,15 @@ export default function TripImport() {
               </section>
             ))}
           </div>
+
+          {anyPlaces && (
+            <p className="trip-import-credit">
+              Place names ©{' '}
+              <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
+                OpenStreetMap contributors
+              </a>
+            </p>
+          )}
 
           {unsorted.length > 0 && (
             <section className="card trip-import-group trip-import-unsorted">
@@ -217,6 +285,37 @@ export default function TripImport() {
         </>
       )}
     </div>
+  )
+}
+
+// Place name for a group: flag, city and country once found; otherwise the
+// rounded coordinates, with a retry button if the lookup failed.
+function PlaceLabel({ coords, lookup, onRetry }) {
+  const coordText = formatCoords(roundCoords(coords))
+
+  if (!lookup || lookup.status === 'loading') {
+    return <span className="trip-import-place-pending">{coordText} · Finding places…</span>
+  }
+  if (lookup.status === 'failed') {
+    return (
+      <span className="trip-import-place-failed">
+        {coordText}
+        <button type="button" className="trip-import-retry" onClick={onRetry} aria-label={`Retry finding the place at ${coordText}`}>
+          Retry
+        </button>
+      </span>
+    )
+  }
+
+  const { city, country, countryCode } = lookup.place
+  const alpha3 = alpha2ToAlpha3(countryCode)
+  const countryName = alpha3 ? getCountryName(alpha3) : country
+  if (!city && !countryName) return <span>{coordText}</span>
+  return (
+    <span className="trip-import-place" title={coordText}>
+      {alpha3 && <span className="trip-import-flag" aria-hidden="true">{getFlagEmoji(alpha3)} </span>}
+      {[city, countryName].filter(Boolean).join(', ')}
+    </span>
   )
 }
 
