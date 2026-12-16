@@ -3,6 +3,7 @@ import { useParams, useNavigate, Link } from 'react-router-dom'
 import { getMemory, deleteMemory } from '../api/memories'
 import { getFlagEmoji } from '../utils/countries'
 import { formatDate } from '../utils/dates'
+import Lightbox from '../components/Lightbox'
 import './Memory.css'
 
 export default function Memory() {
@@ -11,6 +12,7 @@ export default function Memory() {
   const [memory, setMemory] = useState(null)
   const [error, setError] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [lightboxIndex, setLightboxIndex] = useState(null)
 
   useEffect(() => {
     const fetchMemory = async () => {
@@ -89,9 +91,26 @@ export default function Memory() {
         {memory.photos?.length > 0 && (
           <div className="memory-gallery">
             {memory.photos.map((url, i) => (
-              <img key={i} src={url} alt={`${memory.title} photo ${i + 1}`} />
+              <button
+                key={i}
+                type="button"
+                className="memory-gallery-item"
+                onClick={() => setLightboxIndex(i)}
+                aria-label={`Open ${memory.title} photo ${i + 1}`}
+              >
+                <img src={url} alt={`${memory.title} photo ${i + 1}`} />
+              </button>
             ))}
           </div>
+        )}
+
+        {lightboxIndex !== null && (
+          <Lightbox
+            photos={memory.photos}
+            startIndex={lightboxIndex}
+            alt={memory.title}
+            onClose={() => setLightboxIndex(null)}
+          />
         )}
 
         {memory.description && (

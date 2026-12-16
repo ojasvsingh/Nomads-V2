@@ -67,7 +67,24 @@
   margin-bottom: 24px;
 }
 
+.memory-gallery-item {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.memory-gallery-item:focus-visible {
+  outline: 3px solid var(--amber);
+  outline-offset: 3px;
+}
+
 .memory-gallery img {
+  display: block;
+  cursor: pointer;
   width: 100%;
   aspect-ratio: 4 / 3;
   object-fit: cover;
