@@ -1,8 +1,4 @@
-import axios from 'axios'
-
-const API = axios.create({
-    baseURL: 'http://localhost:5001/api'
-})
+import API from './client'
 
 //request functions to register login and getMe information. Sends the 
 export const register = (data) => API.post('/auth/register', data)
