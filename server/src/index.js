@@ -8,12 +8,13 @@ const tripRoutes = require('./routes/trips')
 const mapRoutes = require('./routes/map')
 const exploreRoutes = require('./routes/explore')
 const uploadRoutes = require('./routes/upload')
+const storage = require('./lib/storage')
 
 //create express app and accept requests from react app
 const app = express()
 app.use(cors({origin: 'http://localhost:5173', credentials:true}))
 app.use(express.json())
-app.use('/uploads', express.static(path.join(__dirname, '../public/uploads')))
+app.use(storage.PUBLIC_PATH, express.static(storage.LOCAL_DIR))
 
 app.use('/api/auth', authRoutes)
 

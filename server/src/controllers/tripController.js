@@ -1,4 +1,5 @@
 const prisma = require('../lib/prisma')
+const { coverToFilename, tripResponse } = require('../lib/photos')
 
 //creates a new trip with name, countries and date range, saves it to db with user id from the middleware auth
 exports.createTrip = async (req, res) => {
@@ -16,11 +17,11 @@ exports.createTrip = async (req, res) => {
         countryCodes,
         startDate: new Date(startDate),
         endDate: new Date(endDate),
-        coverPhoto: coverPhoto || null,
+        coverPhoto: coverToFilename(coverPhoto) || null,
         userId: req.user.id
       }
     })
-    res.status(201).json(trip)
+    res.status(201).json(tripResponse(trip))
   } catch (err) {
     res.status(500).json({ error: 'Server error' })
   }
@@ -34,7 +35,7 @@ exports.getTrips = async (req, res) => {
       orderBy: { startDate: 'desc' },
       include: { _count: { select: { memories: true } } }
     })
-    res.json(trips)
+    res.json(trips.map(tripResponse))
   } catch (err) {
     res.status(500).json({ error: 'Server error' })
   }
@@ -50,7 +51,7 @@ exports.getTrip = async (req, res) => {
     if (!trip) return res.status(404).json({ error: 'Trip not found' })
     if (trip.userId !== req.user.id)
       return res.status(403).json({ error: 'Not authorized' })
-    res.json(trip)
+    res.json(tripResponse(trip))
   } catch (err) {
     res.status(500).json({ error: 'Server error' })
   }
@@ -82,10 +83,10 @@ exports.updateTrip = async (req, res) => {
         countryCodes,
         startDate: startDate ? nextStart : undefined,
         endDate: endDate ? nextEnd : undefined,
-        coverPhoto
+        coverPhoto: coverToFilename(coverPhoto)
       }
     })
-    res.json(updated)
+    res.json(tripResponse(updated))
   } catch (err) {
     res.status(500).json({ error: 'Server error' })
   }

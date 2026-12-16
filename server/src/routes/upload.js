@@ -1,25 +1,15 @@
 const router = require('express').Router()
 const multer = require('multer')
-const path = require('path')
-const fs = require('fs')
 const authMiddleware = require('../middleware/auth')
-
-const uploadsDir = path.join(__dirname, '../../public/uploads')
-if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true })
-
-const storage = multer.diskStorage({
-  destination: uploadsDir,
-  filename: (req, file, cb) => {
-    const unique = `${Date.now()}-${Math.round(Math.random() * 1e9)}`
-    cb(null, unique + path.extname(file.originalname).toLowerCase())
-  }
-})
+const storage = require('../lib/storage')
 
 const MAX_FILE_MB = 10
 const MAX_FILES = 10
 
+// Files are held in memory until every check passes, then handed to
+// lib/storage, so a rejected upload never writes anything.
 const upload = multer({
-  storage,
+  storage: multer.memoryStorage(),
   limits: { fileSize: MAX_FILE_MB * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
     if (file.mimetype.startsWith('image/')) return cb(null, true)
@@ -31,7 +21,6 @@ const upload = multer({
 
 // Run multer ourselves so its errors come back as JSON with a clear message
 // instead of falling through to Express's default HTML error page.
-// Multer removes any files it already wrote to disk when it errors.
 const uploadPhotos = (req, res, next) => {
   upload.array('photos', MAX_FILES)(req, res, (err) => {
     if (!err) return next()
@@ -54,10 +43,14 @@ const uploadPhotos = (req, res, next) => {
   })
 }
 
-router.post('/', authMiddleware, uploadPhotos, (req, res) => {
-  const baseUrl = `${req.protocol}://${req.get('host')}`
-  const urls = req.files.map(f => `${baseUrl}/uploads/${f.filename}`)
-  res.json({ urls })
+router.post('/', authMiddleware, uploadPhotos, async (req, res) => {
+  try {
+    const filenames = await Promise.all((req.files || []).map((f) => storage.saveFile(f)))
+    res.json({ urls: filenames.map(storage.toUrl) })
+  } catch (err) {
+    console.error('Upload save error:', err)
+    res.status(500).json({ error: 'Photo upload failed. Please try again.' })
+  }
 })
 
 module.exports = router

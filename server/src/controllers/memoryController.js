@@ -1,4 +1,5 @@
 const prisma = require('../lib/prisma')
+const { photosToFilenames, memoryResponse } = require('../lib/photos')
 
 //creates a new memory with country title and date, saves it to db with user id from the middleware auth
 exports.createMemory = async (req, res) => {
@@ -27,7 +28,7 @@ exports.createMemory = async (req, res) => {
         countryCode,
         visitedAt: new Date(visitedAt),
         visitedAtEnd: visitedAtEnd ? new Date(visitedAtEnd) : null,
-        photos: photos || [],
+        photos: photosToFilenames(photos || []),
         isPublic: isPublic || false,
         userId: req.user.id,
         tripId: tripId ? parseInt(tripId) : null
@@ -41,7 +42,7 @@ exports.createMemory = async (req, res) => {
       create: { countryCode, countryName: country, userId: req.user.id }
     })
 
-    res.status(201).json(memory)
+    res.status(201).json(memoryResponse(memory))
   } catch (err) {
     res.status(500).json({ error: 'Server error' })
   }
@@ -54,7 +55,7 @@ exports.getMemories = async (req, res) => {
             where: {userId: req.user.id },
             orderBy: { visitedAt: 'desc' }
         })
-        res.json(memories)
+        res.json(memories.map(memoryResponse))
     } catch (err) {
         res.status(500).json({ error: 'Server error '})
     }
@@ -67,7 +68,7 @@ exports.getMemoriesByCountry = async (req, res) => {
             where: { userId: req.user.id, countryCode: req.params.countryCode },
             orderBy: { visitedAt: 'desc' }
         })
-        res.json(memories)
+        res.json(memories.map(memoryResponse))
     } catch (err) {
         res.status(500).json({ error: 'Server error' })
     }
@@ -82,7 +83,7 @@ exports.getMemory = async (req, res) => {
     if (!memory) return res.status(404).json({ error: 'Memory not found' })
     if (memory.userId !== req.user.id)
       return res.status(403).json({ error: 'Not authorized' })
-    res.json(memory)
+    res.json(memoryResponse(memory))
   } catch (err) {
     res.status(500).json({ error: 'Server error' })
   }
@@ -123,7 +124,7 @@ exports.updateMemory = async (req, res) => {
         visitedAtEnd: Object.prototype.hasOwnProperty.call(req.body, 'visitedAtEnd')
           ? (visitedAtEnd ? new Date(visitedAtEnd) : null)
           : undefined,
-        photos,
+        photos: photosToFilenames(photos),
         isPublic,
         tripId: Object.prototype.hasOwnProperty.call(req.body, 'tripId')
           ? (tripId ? parseInt(tripId) : null)
@@ -140,7 +141,7 @@ exports.updateMemory = async (req, res) => {
       })
     }
 
-    res.json(updated)
+    res.json(memoryResponse(updated))
   } catch (err) {
     res.status(500).json({ error: 'Server error' })
   }
