@@ -6,6 +6,7 @@ import { getFlagEmoji, getCountryName } from '../utils/countries'
 import { formatDate as formatUTCDate } from '../utils/dates'
 import MemoryCard from '../components/MemoryCard'
 import CountryMultiSelect from '../components/CountryMultiSelect'
+import ChoiceDialog from '../components/ChoiceDialog'
 import './Trip.css'
 
 function formatDate(date) {
@@ -22,6 +23,8 @@ export default function Trip() {
   const [form, setForm] = useState(null)
   const [saving, setSaving] = useState(false)
   const [tab, setTab] = useState('memories')
+  // Asking whether to make the trip's private memories public too.
+  const [askPublic, setAskPublic] = useState(false)
 
   const fetchTrip = async () => {
     try {
@@ -45,7 +48,8 @@ export default function Trip() {
       countryCodes: trip.countryCodes || [],
       startDate: trip.startDate.split('T')[0],
       endDate: trip.endDate.split('T')[0],
-      coverPhoto: trip.coverPhoto || ''
+      coverPhoto: trip.coverPhoto || '',
+      isPublic: Boolean(trip.isPublic)
     })
     setEditing(true)
   }
@@ -67,6 +71,8 @@ export default function Trip() {
     }
   }
 
+  const privateMemoryCount = (trip?.memories || []).filter((m) => !m.isPublic).length
+
   const handleSave = async (e) => {
     e.preventDefault()
     setError(null)
@@ -74,10 +80,26 @@ export default function Trip() {
       setError('Select at least one country')
       return
     }
+    // Private -> public with private memories: ask about the memories first.
+    if (!trip.isPublic && form.isPublic && privateMemoryCount > 0) {
+      setAskPublic(true)
+      return
+    }
+    await saveTrip(false)
+  }
+
+  // Making a trip private never changes its memories.
+  const saveTrip = async (makeMemoriesPublic) => {
+    if (saving) return
+    setAskPublic(false)
     setSaving(true)
     try {
-      const res = await updateTrip(id, form)
-      setTrip((prev) => ({ ...prev, ...res.data }))
+      const res = await updateTrip(id, { ...form, makeMemoriesPublic })
+      if (res.data.memoriesMadePublic > 0) {
+        await fetchTrip() // reload so the memories show their new setting
+      } else {
+        setTrip((prev) => ({ ...prev, ...res.data }))
+      }
       setEditing(false)
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to update trip')
@@ -139,6 +161,7 @@ export default function Trip() {
                 ))} ·{' '}
                 {formatDate(trip.startDate)} – {formatDate(trip.endDate)}
               </p>
+              {!trip.isPublic && <span className="private-badge trip-detail-private">Private</span>}
             </div>
             <div className="trip-detail-actions">
               <button className="btn btn-secondary" onClick={startEditing}>Edit</button>
@@ -181,6 +204,15 @@ export default function Trip() {
               )}
               <input type="file" accept="image/*" onChange={handleCoverPhotoSelect} />
             </div>
+
+            <label className="memory-form-toggle">
+              <input
+                type="checkbox"
+                checked={form.isPublic}
+                onChange={(e) => setForm((prev) => ({ ...prev, isPublic: e.target.checked }))}
+              />
+              Make this trip public
+            </label>
 
             {error && <p className="error-text">{error}</p>}
 
@@ -240,6 +272,19 @@ export default function Trip() {
           </>
         )}
       </div>
+
+      {askPublic && (
+        <ChoiceDialog
+          title="Make memories public too?"
+          message={`This trip has ${privateMemoryCount} private ${privateMemoryCount === 1 ? 'memory' : 'memories'}. Do you want to make ${privateMemoryCount === 1 ? 'it' : 'them'} public as well?`}
+          choices={[
+            { value: 'all', label: 'Make all public', variant: 'primary' },
+            { value: 'trip', label: 'Only the trip' }
+          ]}
+          onChoose={(choice) => saveTrip(choice === 'all')}
+          onCancel={() => setAskPublic(false)}
+        />
+      )}
     </div>
   )
 }

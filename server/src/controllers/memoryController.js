@@ -85,7 +85,9 @@ exports.getMemoriesByCountry = async (req, res) => {
 exports.getMemory = async (req, res) => {
   try {
     const memory = await prisma.memory.findUnique({
-      where: { id: parseInt(req.params.id) }
+      where: { id: parseInt(req.params.id) },
+      // the trip's name, for the "Part of" and back links
+      include: { trip: { select: { id: true, name: true, isPublic: true } } }
     })
     if (!memory) return res.status(404).json({ error: 'Memory not found' })
     if (memory.userId !== req.user.id)

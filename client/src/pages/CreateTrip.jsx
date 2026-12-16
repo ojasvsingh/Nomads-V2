@@ -6,14 +6,14 @@ import './MemoryFormPage.css'
 
 export default function CreateTrip() {
   const navigate = useNavigate()
-  const [form, setForm] = useState({ name: '', startDate: '', endDate: '' })
+  const [form, setForm] = useState({ name: '', startDate: '', endDate: '', isPublic: false })
   const [countryCodes, setCountryCodes] = useState([])
   const [error, setError] = useState(null)
   const [submitting, setSubmitting] = useState(false)
 
   const handleChange = (e) => {
-    const { name, value } = e.target
-    setForm((prev) => ({ ...prev, [name]: value }))
+    const { name, value, type, checked } = e.target
+    setForm((prev) => ({ ...prev, [name]: type === 'checkbox' ? checked : value }))
   }
 
   const handleSubmit = async (e) => {
@@ -87,6 +87,11 @@ export default function CreateTrip() {
               />
             </div>
           </div>
+
+          <label className="memory-form-toggle">
+            <input type="checkbox" name="isPublic" checked={form.isPublic} onChange={handleChange} />
+            Make this trip public
+          </label>
 
           <button type="submit" className="btn btn-primary memory-form-submit" disabled={submitting}>
             {submitting ? 'Saving…' : 'Create Trip'}

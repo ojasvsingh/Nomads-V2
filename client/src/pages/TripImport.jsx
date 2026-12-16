@@ -14,6 +14,7 @@ import { COUNTRY_LIST, alpha2ToAlpha3, getFlagEmoji, getCountryName } from '../u
 import { reversePlaces } from '../api/places'
 import CountryMultiSelect from '../components/CountryMultiSelect'
 import Lightbox from '../components/Lightbox'
+import ChoiceDialog from '../components/ChoiceDialog'
 import './TripImport.css'
 
 const MAX_PHOTOS = 100
@@ -81,6 +82,8 @@ export default function TripImport() {
   const savingRef = useRef(false) // guards against double saves
   const savedRef = useRef(false) // once saved, leaving needs no warning
   const saving = save !== null
+  // Saving a public trip: ask whether its (new, private) memories should be public too.
+  const [askPublic, setAskPublic] = useState(false)
 
   // ---------- leaving the page ----------
 
@@ -206,7 +209,15 @@ export default function TripImport() {
 
   // Uploads every photo in a memory (Unsorted is left out), then creates the
   // trip in one request. Photos already uploaded are skipped on a retry.
-  const handleSave = async () => {
+  // The Save button: a public trip first asks about its memories.
+  const requestSave = () => {
+    if (savingRef.current || !draft || findIssues(draft, localToday()).length > 0) return
+    if (draft.trip.isPublic && draft.memories.length > 0) setAskPublic(true)
+    else handleSave(false)
+  }
+
+  const handleSave = async (makeMemoriesPublic) => {
+    setAskPublic(false)
     if (savingRef.current || !draft || findIssues(draft, localToday()).length > 0) return
     savingRef.current = true
     const snapshot = draft // editing is locked while saving, so this stays current
@@ -260,7 +271,7 @@ export default function TripImport() {
       }
 
       setSave({ phase: 'saving', done, total: ids.length })
-      const res = await importTrip(buildImportPayload(snapshot, placesRef.current, uploadedRef.current))
+      const res = await importTrip(buildImportPayload(snapshot, placesRef.current, uploadedRef.current, makeMemoriesPublic))
       savedRef.current = true
       navigate(`/trips/${res.data.id}`)
     } catch (err) {
@@ -472,10 +483,23 @@ export default function TripImport() {
             save={save}
             saveError={saveError}
             unreadable={unreadable}
-            onSave={handleSave}
+            onSave={requestSave}
             onRemoveUnreadable={removeUnreadable}
           />
         </>
+      )}
+
+      {askPublic && draft && (
+        <ChoiceDialog
+          title="Make memories public too?"
+          message={`This trip has ${plural(draft.memories.length, 'private memory', 'private memories')}. Do you want to make ${draft.memories.length === 1 ? 'it' : 'them'} public as well?`}
+          choices={[
+            { value: 'all', label: 'Make all public', variant: 'primary' },
+            { value: 'trip', label: 'Only the trip' }
+          ]}
+          onChoose={(choice) => handleSave(choice === 'all')}
+          onCancel={() => setAskPublic(false)}
+        />
       )}
 
       {viewerPhotos.length > 0 && (
@@ -541,6 +565,14 @@ function TripDetails({ draft, issues, change }) {
           />
         </div>
       </div>
+      <label className="memory-form-toggle trip-draft-toggle">
+        <input
+          type="checkbox"
+          checked={trip.isPublic}
+          onChange={(e) => change((d) => updateTrip(d, 'isPublic', e.target.checked))}
+        />
+        Make this trip public
+      </label>
     </section>
   )
 }

@@ -2,7 +2,7 @@
 // Every function returns a new draft and never mutates its input.
 //
 // draft = {
-//   trip: { name, countryCodes, startDate, endDate, edited: { name, countryCodes, startDate, endDate } },
+//   trip: { name, countryCodes, startDate, endDate, isPublic, edited: { name, countryCodes, startDate, endDate, isPublic } },
 //   memories: [{ id, title, countryCode, date, description, placeKey, photoIds,
 //                edited: { title, countryCode, date, description } }],
 //   photos:   { [photoId]: { id, file, name, url, takenAt, location, locationGuessed } },
@@ -22,7 +22,7 @@ export const NEW_MEMORY = 'new'
 export const UNSORTED = 'unsorted'
 
 const MEMORY_FIELDS = ['title', 'countryCode', 'date', 'description']
-const TRIP_FIELDS = ['name', 'countryCodes', 'startDate', 'endDate']
+const TRIP_FIELDS = ['name', 'countryCodes', 'startDate', 'endDate', 'isPublic']
 
 const noneEdited = (fields) => Object.fromEntries(fields.map((f) => [f, false]))
 
@@ -49,7 +49,7 @@ export function createDraft(groups, unsorted) {
   }))
 
   return deriveTrip({
-    trip: { name: '', countryCodes: [], startDate: '', endDate: '', edited: noneEdited(TRIP_FIELDS) },
+    trip: { name: '', countryCodes: [], startDate: '', endDate: '', isPublic: false, edited: noneEdited(TRIP_FIELDS) },
     memories,
     photos,
     unsorted: unsorted.map((p) => p.id),
@@ -272,16 +272,20 @@ export const photosInTrip = (draft) => draft.memories.reduce((n, m) => n + m.pho
 
 // Builds the POST /api/trips/import body. Unsorted photos are left out.
 // filenames: Map of photoId -> uploaded filename. places: as in applyPlaces.
+// makeMemoriesPublic: the user's answer when a public trip is saved; the
+// memories are created public only if the trip is public too.
 // Each memory keeps its place (rounded to 2 decimals) and city, unless the
 // user picked a different country than the place is in. startTime is the
 // local time of its first photo that has one.
-export function buildImportPayload(draft, places, filenames) {
+export function buildImportPayload(draft, places, filenames, makeMemoriesPublic = false) {
   const t = draft.trip
   return {
     name: t.name.trim(),
     countryCodes: t.countryCodes,
     startDate: t.startDate,
     endDate: t.endDate,
+    isPublic: t.isPublic === true,
+    makeMemoriesPublic: t.isPublic === true && makeMemoriesPublic === true,
     memories: draft.memories.map((m) => {
       const photos = m.photoIds.map((id) => {
         const name = filenames.get(id)

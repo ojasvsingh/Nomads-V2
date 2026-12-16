@@ -2,13 +2,21 @@ const prisma = require('../lib/prisma')
 const { coverToFilename, tripResponse } = require('../lib/photos')
 const { isUploadFilename } = require('../lib/storage')
 
+// isPublic / makeMemoriesPublic are optional, but must be true or false when sent.
+const optionalBoolError = (body, keys) => {
+  const bad = keys.find((k) => body[k] !== undefined && typeof body[k] !== 'boolean')
+  return bad ? `${bad} must be true or false` : null
+}
+
 // Memories in a trip: by date, then start time, then creation order.
 // (Postgres puts a missing startTime after any set one on the same day.)
 const TRIP_MEMORY_ORDER = [{ visitedAt: 'asc' }, { startTime: 'asc' }, { id: 'asc' }]
 
 //creates a new trip with name, countries and date range, saves it to db with user id from the middleware auth
 exports.createTrip = async (req, res) => {
-  const { name, countryCodes, startDate, endDate, coverPhoto } = req.body
+  const { name, countryCodes, startDate, endDate, coverPhoto, isPublic } = req.body
+  const boolError = optionalBoolError(req.body, ['isPublic'])
+  if (boolError) return res.status(400).json({ error: boolError })
   if (!name || !Array.isArray(countryCodes) || countryCodes.length === 0 || !startDate || !endDate)
     return res.status(400).json({ error: 'Name, at least one country, start date and end date are required' })
 
@@ -30,6 +38,7 @@ exports.createTrip = async (req, res) => {
         startDate: new Date(startDate),
         endDate: new Date(endDate),
         coverPhoto: coverName || null,
+        isPublic: isPublic === true,
         userId: req.user.id
       }
     })
@@ -76,10 +85,15 @@ function memoryImportError(m, i) {
 }
 
 // Creates a trip with all its memories in one transaction: either everything
-// is saved or nothing is. Memories are private. Photos must be plain
-// filenames from POST /api/upload. The first photo becomes the cover.
+// is saved or nothing is. Memories are private unless the trip is public and
+// makeMemoriesPublic is true. Photos must be plain filenames from
+// POST /api/upload. The first photo becomes the cover.
 exports.importTrip = async (req, res) => {
-  const { name, countryCodes, startDate, endDate, memories } = req.body || {}
+  const { name, countryCodes, startDate, endDate, memories, isPublic, makeMemoriesPublic } = req.body || {}
+  const boolError = optionalBoolError(req.body || {}, ['isPublic', 'makeMemoriesPublic'])
+  if (boolError) return res.status(400).json({ error: boolError })
+  const tripPublic = isPublic === true
+  const memoriesPublic = tripPublic && makeMemoriesPublic === true
 
   // Same rules as createTrip.
   if (!name || !Array.isArray(countryCodes) || countryCodes.length === 0 || !startDate || !endDate)
@@ -117,6 +131,7 @@ exports.importTrip = async (req, res) => {
           startDate: new Date(startDate),
           endDate: new Date(endDate),
           coverPhoto: cover,
+          isPublic: tripPublic,
           userId: req.user.id
         }
       })
@@ -137,7 +152,7 @@ exports.importTrip = async (req, res) => {
             longitude: hasPlace ? round2(m.longitude) : null,
             city: m.city || null,
             photos: m.photos,
-            isPublic: false,
+            isPublic: memoriesPublic,
             userId: req.user.id,
             tripId: trip.id
           }
@@ -195,8 +210,13 @@ exports.getTrip = async (req, res) => {
 }
 
 //updates a trip based on the id of the trip and user
+// makeMemoriesPublic: true also makes every private memory in the trip public,
+// in the same transaction. It only applies when the trip ends up public.
+// Making a trip private never changes its memories.
 exports.updateTrip = async (req, res) => {
-  const { name, countryCodes, startDate, endDate, coverPhoto } = req.body
+  const { name, countryCodes, startDate, endDate, coverPhoto, isPublic, makeMemoriesPublic } = req.body
+  const boolError = optionalBoolError(req.body, ['isPublic', 'makeMemoriesPublic'])
+  if (boolError) return res.status(400).json({ error: boolError })
   let coverName
   try {
     coverName = coverToFilename(coverPhoto)
@@ -220,15 +240,28 @@ exports.updateTrip = async (req, res) => {
     if (nextEnd < nextStart)
       return res.status(400).json({ error: 'End date cannot be before start date' })
 
-    const updated = await prisma.trip.update({
-      where: { id: parseInt(req.params.id) },
-      data: {
-        name,
-        countryCodes,
-        startDate: startDate ? nextStart : undefined,
-        endDate: endDate ? nextEnd : undefined,
-        coverPhoto: coverName
+    const nextPublic = isPublic === undefined ? trip.isPublic : isPublic
+    const updated = await prisma.$transaction(async (tx) => {
+      const saved = await tx.trip.update({
+        where: { id: trip.id },
+        data: {
+          name,
+          countryCodes,
+          startDate: startDate ? nextStart : undefined,
+          endDate: endDate ? nextEnd : undefined,
+          coverPhoto: coverName,
+          isPublic
+        }
+      })
+      let memoriesMadePublic = 0
+      if (makeMemoriesPublic === true && nextPublic) {
+        const result = await tx.memory.updateMany({
+          where: { tripId: trip.id, userId: req.user.id, isPublic: false },
+          data: { isPublic: true }
+        })
+        memoriesMadePublic = result.count
       }
+      return { ...saved, memoriesMadePublic }
     })
     res.json(await tripResponse(updated))
   } catch (err) {

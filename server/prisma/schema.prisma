@@ -33,6 +33,7 @@ model Trip {
   startDate    DateTime
   endDate      DateTime
   coverPhoto   String?
+  isPublic     Boolean  @default(false)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
   userId       Int

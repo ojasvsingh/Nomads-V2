@@ -522,3 +522,7 @@
   height: 8px;
   accent-color: var(--amber);
 }
+
+.trip-draft-toggle {
+  margin: 0 0 18px;
+}

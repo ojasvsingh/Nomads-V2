@@ -38,6 +38,10 @@
   margin: 0;
 }
 
+.trip-detail-private {
+  margin-top: 10px;
+}
+
 .trip-detail-country:not(:last-of-type)::after {
   content: ", ";
 }

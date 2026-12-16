@@ -56,9 +56,14 @@ export default function Memory() {
     )
   }
 
+  // Memories in a trip go back to that trip.
+  const back = memory.tripId
+    ? { to: `/trips/${memory.tripId}`, label: `← Back to ${memory.trip?.name || 'Trip'}` }
+    : { to: '/memories', label: '← Back to Memories' }
+
   return (
     <div className="page memory-page">
-      <Link to="/memories" className="memory-back">← Back to Memories</Link>
+      <Link to={back.to} className="memory-back">{back.label}</Link>
 
       <div className="card memory-detail">
         <header className="memory-detail-header">
@@ -77,10 +82,16 @@ export default function Memory() {
                 day: 'numeric'
               })}`}
             </p>
-            {memory.tripId && (
-              <Link to={`/trips/${memory.tripId}`} className="memory-trip-link">Part of a trip →</Link>
+            {(memory.tripId || !memory.isPublic) && (
+              <div className="memory-detail-tags">
+                {memory.tripId && (
+                  <Link to={`/trips/${memory.tripId}`} className="memory-trip-link">
+                    Part of trip: {memory.trip?.name || 'View trip'} →
+                  </Link>
+                )}
+                {!memory.isPublic && <span className="private-badge">Private</span>}
+              </div>
             )}
-            {!memory.isPublic && <span className="memory-private-badge">Private</span>}
           </div>
           <div className="memory-detail-actions">
             <Link to={`/memories/${memory.id}/edit`} className="btn btn-secondary">Edit</Link>

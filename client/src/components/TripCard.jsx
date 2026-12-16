@@ -29,6 +29,7 @@ export default function TripCard({ trip }) {
       </div>
       <div className="trip-card-caption">
         <h3>{trip.name}</h3>
+        {!trip.isPublic && <span className="private-badge trip-card-private">Private</span>}
         <p className="trip-card-meta">
           {flags} {names}
         </p>

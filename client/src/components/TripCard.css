@@ -44,6 +44,10 @@
   padding: 14px 16px 18px;
 }
 
+.trip-card-private {
+  margin-bottom: 8px;
+}
+
 .trip-card-caption h3 {
   font-size: 1.15rem;
   margin-bottom: 6px;
