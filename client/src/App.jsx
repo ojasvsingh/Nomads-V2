@@ -11,6 +11,7 @@ import EditMemory from './pages/EditMemory'
 import Trips from './pages/Trips'
 import Trip from './pages/Trip'
 import CreateTrip from './pages/CreateTrip'
+import TripImport from './pages/TripImport'
 import Map from './pages/Map'
 import Explore from './pages/Explore'
 
@@ -51,6 +52,11 @@ export default function App() {
         <Route path="/trips/new" element={
           <ProtectedRoute>
             <CreateTrip />
+          </ProtectedRoute>
+        } />
+        <Route path="/trips/import" element={
+          <ProtectedRoute>
+            <TripImport />
           </ProtectedRoute>
         } />
         <Route path="/trips/:id" element={

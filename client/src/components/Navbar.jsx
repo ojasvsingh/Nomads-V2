@@ -51,6 +51,7 @@ export default function Navbar() {
                 <div className="navbar-create-menu">
                   <Link to="/trips/new" onClick={() => setCreateOpen(false)}>Create a Trip</Link>
                   <Link to="/memories/create" onClick={() => setCreateOpen(false)}>Create a Memory</Link>
+                  <Link to="/trips/import" onClick={() => setCreateOpen(false)}>Import from Photos</Link>
                 </div>
               )}
             </div>
