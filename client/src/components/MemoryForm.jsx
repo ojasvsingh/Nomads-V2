@@ -26,6 +26,7 @@ export default function MemoryForm({ initialValues, onSubmit, submitLabel, error
   const [newFiles, setNewFiles] = useState([]) // [{ file: File, preview: string }]
 
   const [submitting, setSubmitting] = useState(false)
+  const [uploadError, setUploadError] = useState(null)
   const fileInputRef = useRef(null)
 
   const [trips, setTrips] = useState([])
@@ -77,11 +78,21 @@ export default function MemoryForm({ initialValues, onSubmit, submitLabel, error
   const handleSubmit = async (e) => {
     e.preventDefault()
     setSubmitting(true)
+    setUploadError(null)
     try {
       let photoUrls = [...existingPhotos]
       if (newFiles.length > 0) {
-        const res = await uploadPhotos(newFiles.map(f => f.file))
-        photoUrls = [...photoUrls, ...res.data.urls]
+        try {
+          const res = await uploadPhotos(newFiles.map(f => f.file))
+          photoUrls = [...photoUrls, ...res.data.urls]
+        } catch (err) {
+          // Keep the form and picked photos as they are, and don't save the memory.
+          setUploadError(
+            err.response?.data?.error ||
+            "Couldn't upload your photos. Check your connection and try again."
+          )
+          return
+        }
       }
       const country = COUNTRY_LIST.find((c) => c.code === form.countryCode)?.name || ''
       await onSubmit({ ...form, country, photos: photoUrls, tripId: form.tripId || null })
@@ -95,6 +106,7 @@ export default function MemoryForm({ initialValues, onSubmit, submitLabel, error
   return (
     <form className="memory-form" onSubmit={handleSubmit}>
       {error && <p className="error-text">{error}</p>}
+      {uploadError && <p className="error-text">{uploadError}</p>}
 
       <div className="field">
         <label htmlFor="title">Title</label>

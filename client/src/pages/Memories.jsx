@@ -25,6 +25,7 @@ export default function Memories() {
   }, [])
 
   const handleDelete = async (id) => {
+    if (!window.confirm('Delete this memory? This cannot be undone.')) return
     try {
       await deleteMemory(id)
       setMemories((prev) => prev.filter((m) => m.id !== id))
