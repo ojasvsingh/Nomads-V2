@@ -1,41 +1,78 @@
 // The only module that knows where photos live.
 //
-// The database stores bare filenames (e.g. "1782017601119-744420621.jpg").
-// Everything that leaves the API is a full URL. Moving to S3 later means
-// changing saveFile() and toUrl() here; nothing else should need to know.
+// Photos are stored in a private S3 bucket under their bare filename
+// (e.g. "3f2a...-....jpg"), and that filename is what the database stores.
+// Everything that leaves the API is a presigned GET link valid for 1 hour.
 
-const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
+const { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand } = require('@aws-sdk/client-s3')
+const { getSignedUrl } = require('@aws-sdk/s3-request-presigner')
 
-// Local disk backend.
-const LOCAL_DIR = path.join(__dirname, '../../public/uploads')
-const PUBLIC_PATH = '/uploads'
-const BASE_URL = (
-  process.env.UPLOADS_BASE_URL || `http://localhost:${process.env.PORT || 5000}${PUBLIC_PATH}`
-).replace(/\/+$/, '')
+const REQUIRED_ENV = ['AWS_REGION', 'S3_BUCKET', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY']
+const missing = REQUIRED_ENV.filter((name) => !process.env[name])
+if (missing.length) {
+  throw new Error(
+    `Photo storage is not configured. Missing environment variable(s): ${missing.join(', ')}. ` +
+    'Set them in server/.env.'
+  )
+}
 
-if (!fs.existsSync(LOCAL_DIR)) fs.mkdirSync(LOCAL_DIR, { recursive: true })
+const REGION = process.env.AWS_REGION
+const BUCKET = process.env.S3_BUCKET
+const URL_TTL_SECONDS = 60 * 60
+// Links from before the move to S3 looked like http://host/uploads/<filename>.
+const LEGACY_PREFIX = '/uploads/'
 
-// Saves an uploaded file ({ buffer, originalname }, as multer's memoryStorage
-// gives it) and returns its stored filename.
-async function saveFile({ buffer, originalname }) {
-  const unique = `${Date.now()}-${crypto.randomInt(1e9)}`
-  const filename = unique + path.extname(originalname || '').toLowerCase()
-  await fs.promises.writeFile(path.join(LOCAL_DIR, filename), buffer)
+// Credentials are read from AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY.
+const s3 = new S3Client({ region: REGION })
+
+// Saves an uploaded file ({ buffer, originalname, mimetype }, as multer's
+// memoryStorage gives it) under a new random filename and returns that name.
+async function saveFile({ buffer, originalname, mimetype }) {
+  const ext = path.extname(originalname || '').toLowerCase().replace(/[^a-z0-9.]/g, '')
+  const filename = crypto.randomUUID() + ext
+  await putFile(filename, buffer, mimetype)
   return filename
 }
 
-// filename -> full URL. Values that are already full URLs (rows not yet
-// migrated, or photos hosted elsewhere) are returned unchanged.
-function toUrl(filename) {
-  if (!filename || isFullUrl(filename)) return filename
-  return `${BASE_URL}/${encodeURIComponent(filename)}`
+// Stores a file under an exact filename (used by the local -> S3 copy script).
+async function putFile(filename, buffer, contentType) {
+  await s3.send(new PutObjectCommand({
+    Bucket: BUCKET,
+    Key: filename,
+    Body: buffer,
+    ContentType: contentType || 'application/octet-stream'
+  }))
 }
 
-// Full URL (with or without a query string) -> filename. Only URLs that point
-// at our uploads path are converted; anything else, including empty values and
-// URLs on other sites, is returned unchanged so no data is lost.
+async function exists(filename) {
+  try {
+    await s3.send(new HeadObjectCommand({ Bucket: BUCKET, Key: filename }))
+    return true
+  } catch (err) {
+    if (err.name === 'NotFound' || err.$metadata?.httpStatusCode === 404) return false
+    throw err
+  }
+}
+
+// filename -> presigned link (1 hour). Old /uploads links and our own
+// presigned links are reduced to a filename first; links to other sites are
+// returned unchanged.
+async function toUrl(value) {
+  if (!value) return value
+  const filename = toFilename(value)
+  if (isFullUrl(filename)) return filename
+  return getSignedUrl(s3, new GetObjectCommand({ Bucket: BUCKET, Key: filename }), { expiresIn: URL_TTL_SECONDS })
+}
+
+// Any form of a photo link -> filename. Handles:
+//   - a bare filename (returned as is)
+//   - presigned or plain links to our bucket, expired or not, in either
+//     virtual-hosted (bucket.s3.region.amazonaws.com/key) or path style
+//     (s3.region.amazonaws.com/bucket/key); the query string is ignored
+//   - old local links (http://host/uploads/<filename>)
+// Anything else (empty values, links to other sites) is returned unchanged.
 function toFilename(value) {
   if (!value || typeof value !== 'string') return value
   if (!isFullUrl(value)) return path.basename(value)
@@ -46,22 +83,61 @@ function toFilename(value) {
   } catch {
     return value
   }
-  const prefix = `${PUBLIC_PATH}/`
-  if (!url.pathname.startsWith(prefix)) return value
-  const name = decodeURIComponent(url.pathname.slice(prefix.length))
-  if (!name || name.includes('/')) return value
-  return name
+  const host = url.hostname.toLowerCase()
+  const pathname = url.pathname
+
+  let key = null
+  if (isOurVirtualHost(host)) {
+    key = pathname.slice(1)
+  } else if (isS3PathStyleHost(host) && pathname.startsWith(`/${BUCKET}/`)) {
+    key = pathname.slice(BUCKET.length + 2)
+  } else if (pathname.startsWith(LEGACY_PREFIX)) {
+    key = pathname.slice(LEGACY_PREFIX.length)
+  }
+  if (!key) return value
+
+  try {
+    key = decodeURIComponent(key)
+  } catch {
+    return value
+  }
+  // Our keys are flat filenames.
+  if (!key || key.includes('/')) return value
+  return key
+}
+
+// True for a link that carries an S3 signature, from any bucket.
+function isPresignedUrl(value) {
+  if (!isFullUrl(value)) return false
+  try {
+    const params = new URL(value).searchParams
+    return params.has('X-Amz-Signature') || params.has('Signature')
+  } catch {
+    return false
+  }
 }
 
 function isFullUrl(value) {
-  return /^https?:\/\//i.test(value)
+  return typeof value === 'string' && /^https?:\/\//i.test(value)
 }
 
-module.exports = {
-  saveFile,
-  toUrl,
-  toFilename,
-  // Only for serving local files with express.static; goes away with S3.
-  LOCAL_DIR,
-  PUBLIC_PATH
+function isOurVirtualHost(host) {
+  const b = BUCKET.toLowerCase()
+  return (
+    host === `${b}.s3.${REGION}.amazonaws.com` ||
+    host === `${b}.s3-${REGION}.amazonaws.com` ||
+    host === `${b}.s3.amazonaws.com` ||
+    host === `${b}.s3.dualstack.${REGION}.amazonaws.com`
+  )
 }
+
+function isS3PathStyleHost(host) {
+  return (
+    host === `s3.${REGION}.amazonaws.com` ||
+    host === `s3-${REGION}.amazonaws.com` ||
+    host === 's3.amazonaws.com' ||
+    host === `s3.dualstack.${REGION}.amazonaws.com`
+  )
+}
+
+module.exports = { saveFile, putFile, exists, toUrl, toFilename, isPresignedUrl }

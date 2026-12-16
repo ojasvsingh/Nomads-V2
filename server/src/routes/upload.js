@@ -7,7 +7,7 @@ const MAX_FILE_MB = 10
 const MAX_FILES = 10
 
 // Files are held in memory until every check passes, then handed to
-// lib/storage, so a rejected upload never writes anything.
+// lib/storage (S3), so a rejected upload never stores anything.
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_FILE_MB * 1024 * 1024 },
@@ -46,7 +46,7 @@ const uploadPhotos = (req, res, next) => {
 router.post('/', authMiddleware, uploadPhotos, async (req, res) => {
   try {
     const filenames = await Promise.all((req.files || []).map((f) => storage.saveFile(f)))
-    res.json({ urls: filenames.map(storage.toUrl) })
+    res.json({ urls: await Promise.all(filenames.map(storage.toUrl)) })
   } catch (err) {
     console.error('Upload save error:', err)
     res.status(500).json({ error: 'Photo upload failed. Please try again.' })

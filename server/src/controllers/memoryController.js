@@ -13,6 +13,13 @@ exports.createMemory = async (req, res) => {
   if (visitedAtEnd && new Date(visitedAtEnd) < new Date(visitedAt))
     return res.status(400).json({ error: 'End date cannot be before start date' })
 
+  let photoNames
+  try {
+    photoNames = photosToFilenames(photos || [])
+  } catch (err) {
+    return res.status(err.status || 400).json({ error: err.message })
+  }
+
   try {
     if (tripId) {
       const trip = await prisma.trip.findUnique({ where: { id: parseInt(tripId) } })
@@ -28,7 +35,7 @@ exports.createMemory = async (req, res) => {
         countryCode,
         visitedAt: new Date(visitedAt),
         visitedAtEnd: visitedAtEnd ? new Date(visitedAtEnd) : null,
-        photos: photosToFilenames(photos || []),
+        photos: photoNames,
         isPublic: isPublic || false,
         userId: req.user.id,
         tripId: tripId ? parseInt(tripId) : null
@@ -42,7 +49,7 @@ exports.createMemory = async (req, res) => {
       create: { countryCode, countryName: country, userId: req.user.id }
     })
 
-    res.status(201).json(memoryResponse(memory))
+    res.status(201).json(await memoryResponse(memory))
   } catch (err) {
     res.status(500).json({ error: 'Server error' })
   }
@@ -55,7 +62,7 @@ exports.getMemories = async (req, res) => {
             where: {userId: req.user.id },
             orderBy: { visitedAt: 'desc' }
         })
-        res.json(memories.map(memoryResponse))
+        res.json(await Promise.all(memories.map(memoryResponse)))
     } catch (err) {
         res.status(500).json({ error: 'Server error '})
     }
@@ -68,7 +75,7 @@ exports.getMemoriesByCountry = async (req, res) => {
             where: { userId: req.user.id, countryCode: req.params.countryCode },
             orderBy: { visitedAt: 'desc' }
         })
-        res.json(memories.map(memoryResponse))
+        res.json(await Promise.all(memories.map(memoryResponse)))
     } catch (err) {
         res.status(500).json({ error: 'Server error' })
     }
@@ -83,7 +90,7 @@ exports.getMemory = async (req, res) => {
     if (!memory) return res.status(404).json({ error: 'Memory not found' })
     if (memory.userId !== req.user.id)
       return res.status(403).json({ error: 'Not authorized' })
-    res.json(memoryResponse(memory))
+    res.json(await memoryResponse(memory))
   } catch (err) {
     res.status(500).json({ error: 'Server error' })
   }
@@ -92,6 +99,13 @@ exports.getMemory = async (req, res) => {
 //updates a memory based on the id of the memory and user
 exports.updateMemory = async (req, res) => {
   const { title, description, country, countryCode, visitedAt, visitedAtEnd, photos, isPublic, tripId } = req.body
+  let photoNames
+  try {
+    photoNames = photosToFilenames(photos)
+  } catch (err) {
+    return res.status(err.status || 400).json({ error: err.message })
+  }
+
   try {
     const memory = await prisma.memory.findUnique({
       where: { id: parseInt(req.params.id) }
@@ -124,7 +138,7 @@ exports.updateMemory = async (req, res) => {
         visitedAtEnd: Object.prototype.hasOwnProperty.call(req.body, 'visitedAtEnd')
           ? (visitedAtEnd ? new Date(visitedAtEnd) : null)
           : undefined,
-        photos: photosToFilenames(photos),
+        photos: photoNames,
         isPublic,
         tripId: Object.prototype.hasOwnProperty.call(req.body, 'tripId')
           ? (tripId ? parseInt(tripId) : null)
@@ -141,7 +155,7 @@ exports.updateMemory = async (req, res) => {
       })
     }
 
-    res.json(memoryResponse(updated))
+    res.json(await memoryResponse(updated))
   } catch (err) {
     res.status(500).json({ error: 'Server error' })
   }

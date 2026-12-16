@@ -3,3 +3,6 @@ node_modules
 .env
 
 /generated/prisma
+
+# Local photos from before the move to S3 (now copied by scripts/upload-photos-to-s3.js)
+public/uploads/

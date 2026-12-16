@@ -10,6 +10,13 @@ exports.createTrip = async (req, res) => {
   if (new Date(endDate) < new Date(startDate))
     return res.status(400).json({ error: 'End date cannot be before start date' })
 
+  let coverName
+  try {
+    coverName = coverToFilename(coverPhoto)
+  } catch (err) {
+    return res.status(err.status || 400).json({ error: err.message })
+  }
+
   try {
     const trip = await prisma.trip.create({
       data: {
@@ -17,11 +24,11 @@ exports.createTrip = async (req, res) => {
         countryCodes,
         startDate: new Date(startDate),
         endDate: new Date(endDate),
-        coverPhoto: coverToFilename(coverPhoto) || null,
+        coverPhoto: coverName || null,
         userId: req.user.id
       }
     })
-    res.status(201).json(tripResponse(trip))
+    res.status(201).json(await tripResponse(trip))
   } catch (err) {
     res.status(500).json({ error: 'Server error' })
   }
@@ -35,7 +42,7 @@ exports.getTrips = async (req, res) => {
       orderBy: { startDate: 'desc' },
       include: { _count: { select: { memories: true } } }
     })
-    res.json(trips.map(tripResponse))
+    res.json(await Promise.all(trips.map(tripResponse)))
   } catch (err) {
     res.status(500).json({ error: 'Server error' })
   }
@@ -51,7 +58,7 @@ exports.getTrip = async (req, res) => {
     if (!trip) return res.status(404).json({ error: 'Trip not found' })
     if (trip.userId !== req.user.id)
       return res.status(403).json({ error: 'Not authorized' })
-    res.json(tripResponse(trip))
+    res.json(await tripResponse(trip))
   } catch (err) {
     res.status(500).json({ error: 'Server error' })
   }
@@ -60,6 +67,13 @@ exports.getTrip = async (req, res) => {
 //updates a trip based on the id of the trip and user
 exports.updateTrip = async (req, res) => {
   const { name, countryCodes, startDate, endDate, coverPhoto } = req.body
+  let coverName
+  try {
+    coverName = coverToFilename(coverPhoto)
+  } catch (err) {
+    return res.status(err.status || 400).json({ error: err.message })
+  }
+
   try {
     const trip = await prisma.trip.findUnique({
       where: { id: parseInt(req.params.id) }
@@ -83,10 +97,10 @@ exports.updateTrip = async (req, res) => {
         countryCodes,
         startDate: startDate ? nextStart : undefined,
         endDate: endDate ? nextEnd : undefined,
-        coverPhoto: coverToFilename(coverPhoto)
+        coverPhoto: coverName
       }
     })
-    res.json(tripResponse(updated))
+    res.json(await tripResponse(updated))
   } catch (err) {
     res.status(500).json({ error: 'Server error' })
   }
