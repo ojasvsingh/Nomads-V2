@@ -267,3 +267,47 @@ export function findIssues(draft, today) {
 
 // Photos that will be saved with the trip (everything not in Unsorted).
 export const photosInTrip = (draft) => draft.memories.reduce((n, m) => n + m.photoIds.length, 0)
+
+// ---------- saving ----------
+
+// Builds the POST /api/trips/import body. Unsorted photos are left out.
+// filenames: Map of photoId -> uploaded filename. places: as in applyPlaces.
+// Each memory keeps its place (rounded to 2 decimals) and city, unless the
+// user picked a different country than the place is in. startTime is the
+// local time of its first photo that has one.
+export function buildImportPayload(draft, places, filenames) {
+  const t = draft.trip
+  return {
+    name: t.name.trim(),
+    countryCodes: t.countryCodes,
+    startDate: t.startDate,
+    endDate: t.endDate,
+    memories: draft.memories.map((m) => {
+      const photos = m.photoIds.map((id) => {
+        const name = filenames.get(id)
+        if (!name) throw new Error(`Photo ${id} hasn't been uploaded`)
+        return name
+      })
+      const firstTimed = m.photoIds.map((id) => draft.photos[id]).find((p) => p?.takenAt)
+      return {
+        title: m.title.trim(),
+        description: m.description.trim(),
+        country: getCountryName(m.countryCode),
+        countryCode: m.countryCode,
+        visitedAt: m.date,
+        startTime: firstTimed ? firstTimed.takenAt.time : null,
+        photos,
+        ...placeFields(m, places)
+      }
+    })
+  }
+}
+
+function placeFields(memory, places) {
+  if (!memory.placeKey) return {}
+  const [latitude, longitude] = memory.placeKey.split(',').map(Number) // already rounded to 2 decimals
+  const found = places[memory.placeKey]?.status === 'done' ? places[memory.placeKey].place : null
+  const placeCountry = found ? alpha2ToAlpha3(found.countryCode) : null
+  if (placeCountry && placeCountry !== memory.countryCode) return {} // user chose another country
+  return { latitude, longitude, city: placeCountry ? found.city || null : null }
+}

@@ -117,6 +117,13 @@ function isPresignedUrl(value) {
   }
 }
 
+// True for a bare filename exactly as saveFile() creates them
+// ("<uuid>.<ext>"), and nothing else: no URLs, paths or other names.
+const UPLOAD_NAME_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\.[a-z0-9]{1,8})?$/
+function isUploadFilename(value) {
+  return typeof value === 'string' && UPLOAD_NAME_RE.test(value)
+}
+
 function isFullUrl(value) {
   return typeof value === 'string' && /^https?:\/\//i.test(value)
 }
@@ -140,4 +147,4 @@ function isS3PathStyleHost(host) {
   )
 }
 
-module.exports = { saveFile, putFile, exists, toUrl, toFilename, isPresignedUrl }
+module.exports = { saveFile, putFile, exists, toUrl, toFilename, isPresignedUrl, isUploadFilename }

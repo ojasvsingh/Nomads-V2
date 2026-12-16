@@ -46,7 +46,9 @@ const uploadPhotos = (req, res, next) => {
 router.post('/', authMiddleware, uploadPhotos, async (req, res) => {
   try {
     const filenames = await Promise.all((req.files || []).map((f) => storage.saveFile(f)))
-    res.json({ urls: await Promise.all(filenames.map(storage.toUrl)) })
+    // urls: presigned links for showing the photos now.
+    // filenames: what to send back when saving (e.g. POST /api/trips/import).
+    res.json({ urls: await Promise.all(filenames.map(storage.toUrl)), filenames })
   } catch (err) {
     console.error('Upload save error:', err)
     res.status(500).json({ error: 'Photo upload failed. Please try again.' })

@@ -1,11 +1,14 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
-import { useBlocker } from 'react-router-dom'
+import { useBlocker, useNavigate } from 'react-router-dom'
 import exifr from 'exifr'
 import { groupPhotos, pickTakenAt, pickLocation, formatCoords, roundCoords } from '../utils/photoGrouping'
 import {
   createDraft, applyPlaces, updateTrip, updateMemory, deleteMemory, movePhoto, removePhoto,
-  findIssues, photosInTrip, NEW_MEMORY, UNSORTED
+  findIssues, photosInTrip, buildImportPayload, NEW_MEMORY, UNSORTED
 } from '../utils/tripDraft'
+import { resizeForUpload } from '../utils/imageResize'
+import { uploadPhotos } from '../api/memories'
+import { importTrip } from '../api/trips'
 import { formatDate } from '../utils/dates'
 import { COUNTRY_LIST, alpha2ToAlpha3, getFlagEmoji, getCountryName } from '../utils/countries'
 import { reversePlaces } from '../api/places'
@@ -18,6 +21,8 @@ const READ_CONCURRENCY = 4
 // Places per request. The server looks up about one new place per second,
 // so small batches let names appear as they arrive.
 const PLACE_BATCH = 10
+// Photos uploaded at the same time while saving.
+const UPLOAD_CONCURRENCY = 3
 const LEAVE_WARNING = 'Leave this page? Your trip draft will be lost.'
 
 // Raw values only: dates stay as the camera wrote them, with no time zone
@@ -67,11 +72,21 @@ export default function TripImport() {
   // the draft, so opening and closing it never touches any edits.
   const [viewer, setViewer] = useState(null)
 
+  // Saving. save: { phase: 'uploading' | 'saving', done, total } while it runs.
+  const navigate = useNavigate()
+  const [save, setSave] = useState(null)
+  const [saveError, setSaveError] = useState(null)
+  const [unreadable, setUnreadable] = useState([]) // photo ids the browser couldn't decode
+  const uploadedRef = useRef(new Map()) // photoId -> uploaded filename; kept across retries
+  const savingRef = useRef(false) // guards against double saves
+  const savedRef = useRef(false) // once saved, leaving needs no warning
+  const saving = save !== null
+
   // ---------- leaving the page ----------
 
   // In-app navigation (links, back/forward).
   const blocker = useBlocker(({ currentLocation, nextLocation }) =>
-    draft !== null && currentLocation.pathname !== nextLocation.pathname
+    draft !== null && !savedRef.current && currentLocation.pathname !== nextLocation.pathname
   )
   useEffect(() => {
     if (blocker.state !== 'blocked') return
@@ -128,6 +143,7 @@ export default function TripImport() {
     const run = ++runRef.current
     releaseUrls()
     clearPlaces()
+    resetSave()
     setDraft(null)
     setProgress({ done: 0, total: files.length })
 
@@ -174,9 +190,92 @@ export default function TripImport() {
     runRef.current++
     releaseUrls()
     clearPlaces()
+    resetSave()
     setDraft(null)
     setProgress(null)
     setNotice(null)
+  }
+
+  // ---------- saving ----------
+
+  const resetSave = () => {
+    uploadedRef.current = new Map()
+    setSaveError(null)
+    setUnreadable([])
+  }
+
+  // Uploads every photo in a memory (Unsorted is left out), then creates the
+  // trip in one request. Photos already uploaded are skipped on a retry.
+  const handleSave = async () => {
+    if (savingRef.current || !draft || findIssues(draft, localToday()).length > 0) return
+    savingRef.current = true
+    const snapshot = draft // editing is locked while saving, so this stays current
+    setSaveError(null)
+    setUnreadable([])
+
+    const ids = snapshot.memories.flatMap((m) => m.photoIds)
+    const todo = ids.filter((id) => !uploadedRef.current.has(id))
+    let done = ids.length - todo.length
+    setSave({ phase: 'uploading', done, total: ids.length })
+
+    try {
+      const bad = []
+      let failure = null
+      let next = 0
+      const worker = async () => {
+        while (next < todo.length && !failure) {
+          const id = todo[next++]
+          let file
+          try {
+            file = await resizeForUpload(snapshot.photos[id].file)
+          } catch {
+            bad.push(id)
+            continue
+          }
+          try {
+            const res = await uploadPhotos([file])
+            uploadedRef.current.set(id, res.data.filenames[0])
+            done++
+            setSave({ phase: 'uploading', done, total: ids.length })
+          } catch (err) {
+            failure = failure || err
+          }
+        }
+      }
+      await Promise.all(Array.from({ length: Math.min(UPLOAD_CONCURRENCY, todo.length) }, worker))
+
+      if (bad.length) {
+        setUnreadable(bad)
+        setSaveError(
+          `Your browser couldn't read ${plural(bad.length, 'photo')}. Remove ${bad.length === 1 ? 'it' : 'them'} below, then save again.`
+        )
+        return
+      }
+      if (failure) {
+        setSaveError(
+          `${failure.response?.data?.error || "Couldn't upload all the photos. Check your connection."} ` +
+          `${plural(done, 'photo')} of ${ids.length} uploaded; retrying skips those.`
+        )
+        return
+      }
+
+      setSave({ phase: 'saving', done, total: ids.length })
+      const res = await importTrip(buildImportPayload(snapshot, placesRef.current, uploadedRef.current))
+      savedRef.current = true
+      navigate(`/trips/${res.data.id}`)
+    } catch (err) {
+      setSaveError(err.response?.data?.error || "Couldn't save the trip. Check your connection and try again.")
+    } finally {
+      if (!savedRef.current) {
+        savingRef.current = false
+        setSave(null)
+      }
+    }
+  }
+
+  const removeUnreadable = (id) => {
+    change((d) => removePhoto(d, id))
+    setUnreadable((list) => list.filter((x) => x !== id))
   }
 
   // ---------- place names ----------
@@ -310,11 +409,13 @@ export default function TripImport() {
                 <> · <a href="#trip-draft-checklist" className="trip-draft-fix-link">{plural(issues.length, 'thing')} to fix</a></>
               )}
             </p>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={startOver}>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={startOver} disabled={saving}>
               Choose Different Photos
             </button>
           </div>
 
+          {/* A disabled fieldset locks every field, menu and button inside while saving. */}
+          <fieldset className="trip-draft-fieldset" disabled={saving}>
           <TripDetails draft={draft} issues={issues} change={change} />
 
           <h2 className="trip-draft-section-title">Memories</h2>
@@ -363,8 +464,17 @@ export default function TripImport() {
               <PhotoGrid photoIds={draft.unsorted} from={UNSORTED} draft={draft} change={change} onOpen={openViewer} />
             </section>
           )}
+          </fieldset>
 
-          <Checklist draft={draft} issues={issues} />
+          <Checklist
+            draft={draft}
+            issues={issues}
+            save={save}
+            saveError={saveError}
+            unreadable={unreadable}
+            onSave={handleSave}
+            onRemoveUnreadable={removeUnreadable}
+          />
         </>
       )}
 
@@ -619,8 +729,14 @@ function Thumb({ photo }) {
 
 // ---------- what still needs fixing ----------
 
-function Checklist({ draft, issues }) {
+function Checklist({ draft, issues, save, saveError, unreadable, onSave, onRemoveUnreadable }) {
   const inTrip = photosInTrip(draft)
+  const saving = save !== null
+  const label = !saving
+    ? (saveError ? 'Retry Save' : 'Save Trip')
+    : save.phase === 'uploading'
+      ? `Uploading photos… ${save.done} / ${save.total}`
+      : 'Saving trip…'
   return (
     <section id="trip-draft-checklist" className="card trip-draft-checklist" aria-labelledby="checklist-title">
       <h2 id="checklist-title" className="trip-draft-card-title">
@@ -637,11 +753,37 @@ function Checklist({ draft, issues }) {
         {plural(inTrip, 'photo')} in {plural(draft.memories.length, 'memory', 'memories')} will be saved.
         {draft.unsorted.length > 0 && ` ${plural(draft.unsorted.length, 'unsorted photo')} will be left out.`}
       </p>
+      {saveError && (
+        <div className="trip-draft-save-error" role="alert">
+          <p>{saveError}</p>
+          {unreadable.length > 0 && (
+            <ul>
+              {unreadable.map((id) => draft.photos[id] && (
+                <li key={id}>
+                  <span>{draft.photos[id].name}</span>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => onRemoveUnreadable(id)}>
+                    Remove
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
       <div className="trip-draft-save">
-        <button type="button" className="btn btn-primary" disabled title="Saving comes in the next step">
-          Save Trip
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={onSave}
+          disabled={saving || issues.length > 0}
+          aria-busy={saving}
+        >
+          {label}
         </button>
-        <span className="trip-draft-save-hint">Saving is coming soon.</span>
+        {saving && save.phase === 'uploading' && (
+          <progress className="trip-draft-save-progress" value={save.done} max={save.total} aria-label="Upload progress" />
+        )}
+        {!saving && issues.length > 0 && <span className="trip-draft-save-hint">Fix the items above to save.</span>}
       </div>
     </section>
   )

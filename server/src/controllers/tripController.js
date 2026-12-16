@@ -1,5 +1,10 @@
 const prisma = require('../lib/prisma')
 const { coverToFilename, tripResponse } = require('../lib/photos')
+const { isUploadFilename } = require('../lib/storage')
+
+// Memories in a trip: by date, then start time, then creation order.
+// (Postgres puts a missing startTime after any set one on the same day.)
+const TRIP_MEMORY_ORDER = [{ visitedAt: 'asc' }, { startTime: 'asc' }, { id: 'asc' }]
 
 //creates a new trip with name, countries and date range, saves it to db with user id from the middleware auth
 exports.createTrip = async (req, res) => {
@@ -34,6 +39,131 @@ exports.createTrip = async (req, res) => {
   }
 }
 
+const MAX_IMPORT_MEMORIES = 100
+const MAX_IMPORT_PHOTOS = 100
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/
+const round2 = (n) => Math.round(n * 100) / 100 + 0
+const isBlank = (v) => typeof v !== 'string' || !v.trim()
+
+// Checks one imported memory with the same rules as POST /api/memories,
+// plus the import-only fields. Returns an error message or null.
+function memoryImportError(m, i) {
+  const label = `Memory ${i + 1}`
+  if (!m || typeof m !== 'object') return `${label} is invalid`
+  if (isBlank(m.title) || isBlank(m.country) || isBlank(m.countryCode) || !m.visitedAt)
+    return `${label}: title, country, country code and date are required`
+  if (isNaN(new Date(m.visitedAt)))
+    return `${label}: invalid date`
+  if (new Date(m.visitedAt) > new Date())
+    return `${label}: visit date cannot be in the future`
+  if (m.visitedAtEnd && new Date(m.visitedAtEnd) < new Date(m.visitedAt))
+    return `${label}: end date cannot be before start date`
+  if (m.description != null && typeof m.description !== 'string')
+    return `${label}: description must be text`
+  if (!Array.isArray(m.photos) || !m.photos.every(isUploadFilename))
+    return `${label}: photos must be filenames returned by the upload endpoint`
+
+  const hasLat = m.latitude != null
+  const hasLon = m.longitude != null
+  if (hasLat !== hasLon) return `${label}: latitude and longitude go together`
+  if (hasLat && !(Number.isFinite(m.latitude) && Math.abs(m.latitude) <= 90 && Number.isFinite(m.longitude) && Math.abs(m.longitude) <= 180))
+    return `${label}: invalid coordinates`
+  if (m.city != null && (typeof m.city !== 'string' || m.city.length > 200))
+    return `${label}: invalid city`
+  if (m.startTime != null && !(typeof m.startTime === 'string' && TIME_RE.test(m.startTime)))
+    return `${label}: start time must be HH:MM`
+  return null
+}
+
+// Creates a trip with all its memories in one transaction: either everything
+// is saved or nothing is. Memories are private. Photos must be plain
+// filenames from POST /api/upload. The first photo becomes the cover.
+exports.importTrip = async (req, res) => {
+  const { name, countryCodes, startDate, endDate, memories } = req.body || {}
+
+  // Same rules as createTrip.
+  if (!name || !Array.isArray(countryCodes) || countryCodes.length === 0 || !startDate || !endDate)
+    return res.status(400).json({ error: 'Name, at least one country, start date and end date are required' })
+  if (new Date(endDate) < new Date(startDate))
+    return res.status(400).json({ error: 'End date cannot be before start date' })
+
+  if (!Array.isArray(memories) || memories.length === 0)
+    return res.status(400).json({ error: 'At least one memory is required' })
+  if (memories.length > MAX_IMPORT_MEMORIES)
+    return res.status(400).json({ error: `At most ${MAX_IMPORT_MEMORIES} memories per import` })
+  for (let i = 0; i < memories.length; i++) {
+    const error = memoryImportError(memories[i], i)
+    if (error) return res.status(400).json({ error })
+  }
+  const allPhotos = memories.flatMap((m) => m.photos)
+  if (allPhotos.length > MAX_IMPORT_PHOTOS)
+    return res.status(400).json({ error: `At most ${MAX_IMPORT_PHOTOS} photos per import` })
+  if (new Set(allPhotos).size !== allPhotos.length)
+    return res.status(400).json({ error: 'The same photo appears more than once' })
+
+  // Same order the trip page will show: date, then start time, then input order.
+  const ordered = memories
+    .map((m, i) => ({ m, i, day: new Date(m.visitedAt).getTime() }))
+    .sort((a, b) => a.day - b.day || (a.m.startTime || '~').localeCompare(b.m.startTime || '~') || a.i - b.i)
+    .map(({ m }) => m)
+  const cover = ordered.find((m) => m.photos.length > 0)?.photos[0] || null
+
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      const trip = await tx.trip.create({
+        data: {
+          name,
+          countryCodes,
+          startDate: new Date(startDate),
+          endDate: new Date(endDate),
+          coverPhoto: cover,
+          userId: req.user.id
+        }
+      })
+
+      const created = []
+      for (const m of ordered) {
+        const hasPlace = m.latitude != null
+        created.push(await tx.memory.create({
+          data: {
+            title: m.title,
+            description: m.description || null,
+            country: m.country,
+            countryCode: m.countryCode,
+            visitedAt: new Date(m.visitedAt),
+            visitedAtEnd: m.visitedAtEnd ? new Date(m.visitedAtEnd) : null,
+            startTime: m.startTime || null,
+            latitude: hasPlace ? round2(m.latitude) : null,
+            longitude: hasPlace ? round2(m.longitude) : null,
+            city: m.city || null,
+            photos: m.photos,
+            isPublic: false,
+            userId: req.user.id,
+            tripId: trip.id
+          }
+        }))
+      }
+
+      // Mark every country visited, once each.
+      const countries = new Map(ordered.map((m) => [m.countryCode, m.country]))
+      for (const [countryCode, countryName] of countries) {
+        await tx.visitedCountry.upsert({
+          where: { userId_countryCode: { userId: req.user.id, countryCode } },
+          update: {},
+          create: { countryCode, countryName, userId: req.user.id }
+        })
+      }
+
+      return { ...trip, memories: created }
+    }, { timeout: 20000 })
+
+    res.status(201).json(await tripResponse(result))
+  } catch (err) {
+    console.error('Trip import failed:', err)
+    res.status(500).json({ error: 'Could not save the trip. Nothing was saved.' })
+  }
+}
+
 //gets all trips for a user, most recent trip date first
 exports.getTrips = async (req, res) => {
   try {
@@ -53,7 +183,7 @@ exports.getTrip = async (req, res) => {
   try {
     const trip = await prisma.trip.findUnique({
       where: { id: parseInt(req.params.id) },
-      include: { memories: { orderBy: { visitedAt: 'asc' } } }
+      include: { memories: { orderBy: TRIP_MEMORY_ORDER } }
     })
     if (!trip) return res.status(404).json({ error: 'Trip not found' })
     if (trip.userId !== req.user.id)

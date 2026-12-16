@@ -48,6 +48,10 @@ model Memory {
   countryCode  String
   visitedAt    DateTime
   visitedAtEnd DateTime?
+  startTime    String?   // "HH:MM", local time of the first photo
+  latitude     Float?    // rounded to 2 decimals (about 1 km)
+  longitude    Float?
+  city         String?
   photos       String[]
   isPublic     Boolean   @default(false)
   createdAt    DateTime  @default(now())
