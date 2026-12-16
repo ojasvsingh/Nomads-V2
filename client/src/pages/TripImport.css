@@ -268,3 +268,206 @@
 .trip-import-credit a:hover {
   color: var(--terracotta-dark);
 }
+
+/* ---------- Trip draft ---------- */
+.trip-draft-card-title,
+.trip-draft-section-title {
+  font-family: var(--font-heading);
+  color: var(--ink);
+  margin: 0 0 16px;
+}
+
+.trip-draft-card-title { font-size: 1.3rem; }
+
+.trip-draft-section-title {
+  font-size: 1.5rem;
+  margin: 32px 0 14px;
+}
+
+.trip-draft-details,
+.trip-draft-checklist {
+  padding: 22px 24px 8px;
+}
+
+.trip-draft-row,
+.trip-draft-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 16px;
+}
+
+.trip-draft-fields {
+  grid-template-columns: 2fr 1.5fr 1fr;
+}
+
+.trip-draft-memory textarea {
+  min-height: 72px;
+}
+
+.trip-import-page .field input[aria-invalid="true"],
+.trip-import-page .field select[aria-invalid="true"] {
+  border-color: var(--terracotta);
+  background: #fbf0ea;
+}
+
+.trip-draft-memory-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.trip-draft-fix-link {
+  color: var(--terracotta-dark);
+}
+
+/* Issues */
+.trip-draft-issues {
+  margin: 0 0 16px;
+  padding: 10px 14px 10px 32px;
+  border-left: 3px solid var(--terracotta);
+  border-radius: 4px;
+  background: #fbf0ea;
+  color: var(--terracotta-dark);
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+
+.trip-draft-ok {
+  margin: 0 0 12px;
+  color: var(--olive);
+  font-weight: 700;
+}
+
+/* Photos with controls */
+.trip-draft-thumbs {
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+}
+
+.trip-draft-photo {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.trip-draft-photo-controls {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+
+.trip-draft-photo-controls select {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 0.82rem;
+}
+
+.trip-draft-remove {
+  flex-shrink: 0;
+  width: 30px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: var(--paper);
+  color: var(--terracotta-dark);
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+.trip-draft-remove:hover {
+  background: #fbf0ea;
+}
+
+.trip-draft-photo-controls select:focus-visible,
+.trip-draft-remove:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 1px;
+}
+
+/* Thumbnail as a button that opens the photo viewer */
+.trip-draft-thumb-btn {
+  display: block;
+  width: 100%;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.trip-draft-thumb-btn:hover img {
+  filter: brightness(1.05);
+}
+
+.trip-draft-thumb-btn:focus-visible {
+  outline: 3px solid var(--amber);
+  outline-offset: 2px;
+}
+
+.trip-draft-thumb-btn .trip-import-thumb-fallback {
+  cursor: pointer;
+}
+
+/* Save */
+.trip-draft-checklist {
+  margin-top: 28px;
+  padding-bottom: 22px;
+}
+
+.trip-draft-save-note {
+  margin: 0 0 14px;
+  color: var(--ink-light);
+}
+
+.trip-draft-save {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.trip-draft-save .btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.trip-draft-save-hint {
+  color: var(--ink-light);
+  font-size: 0.88rem;
+}
+
+/* Narrow screens */
+@media (max-width: 720px) {
+  .trip-draft-fields {
+    grid-template-columns: 1fr 1fr;
+  }
+  .trip-draft-fields .field:first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 480px) {
+  .trip-draft-row,
+  .trip-draft-fields {
+    grid-template-columns: 1fr;
+  }
+  .trip-draft-details,
+  .trip-draft-checklist,
+  .trip-import-group {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  .trip-import-group-header {
+    flex-direction: column;
+  }
+  .trip-draft-thumbs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

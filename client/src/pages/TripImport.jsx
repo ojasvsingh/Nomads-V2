@@ -1,9 +1,16 @@
-import { useState, useRef, useEffect, useMemo } from 'react'
+import { useState, useRef, useEffect, useCallback } from 'react'
+import { useBlocker } from 'react-router-dom'
 import exifr from 'exifr'
-import { groupPhotos, pickTakenAt, pickLocation, formatCoords, roundCoords, placeKey } from '../utils/photoGrouping'
+import { groupPhotos, pickTakenAt, pickLocation, formatCoords, roundCoords } from '../utils/photoGrouping'
+import {
+  createDraft, applyPlaces, updateTrip, updateMemory, deleteMemory, movePhoto, removePhoto,
+  findIssues, photosInTrip, NEW_MEMORY, UNSORTED
+} from '../utils/tripDraft'
 import { formatDate } from '../utils/dates'
-import { alpha2ToAlpha3, getFlagEmoji, getCountryName } from '../utils/countries'
+import { COUNTRY_LIST, alpha2ToAlpha3, getFlagEmoji, getCountryName } from '../utils/countries'
 import { reversePlaces } from '../api/places'
+import CountryMultiSelect from '../components/CountryMultiSelect'
+import Lightbox from '../components/Lightbox'
 import './TripImport.css'
 
 const MAX_PHOTOS = 100
@@ -11,6 +18,7 @@ const READ_CONCURRENCY = 4
 // Places per request. The server looks up about one new place per second,
 // so small batches let names appear as they arrive.
 const PLACE_BATCH = 10
+const LEAVE_WARNING = 'Leave this page? Your trip draft will be lost.'
 
 // Raw values only: dates stay as the camera wrote them, with no time zone
 // conversion. Only the blocks that hold capture dates and GPS are read.
@@ -32,29 +40,76 @@ const EXIF_OPTIONS = {
 const IMAGE_EXT = /\.(jpe?g|png|gif|webp|heic|heif|avif|tiff?|bmp|dng)$/i
 const isImage = (file) => file.type.startsWith('image/') || IMAGE_EXT.test(file.name)
 
+// Today in the user's own calendar, as 'YYYY-MM-DD'.
+function localToday() {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+
 export default function TripImport() {
-  const [photos, setPhotos] = useState([]) // [{ id, name, url, takenAt, location }]
+  const [draft, setDraft] = useState(null)
   const [progress, setProgress] = useState(null) // { done, total } while reading
   const [notice, setNotice] = useState(null)
   const [dragging, setDragging] = useState(false)
   const fileInputRef = useRef(null)
   const runRef = useRef(0)
   const urlsRef = useRef([])
+
   // Place lookups by placeKey: { status: 'loading' | 'done' | 'failed', place }
   const [places, setPlaces] = useState({})
+  const placesRef = useRef({})
   const placeRunRef = useRef(0)
+  const requestedRef = useRef(new Set())
 
-  // Release every thumbnail URL from the current batch.
+  // Open photo viewer: { from: memory id or UNSORTED, index }. Kept apart from
+  // the draft, so opening and closing it never touches any edits.
+  const [viewer, setViewer] = useState(null)
+
+  // ---------- leaving the page ----------
+
+  // In-app navigation (links, back/forward).
+  const blocker = useBlocker(({ currentLocation, nextLocation }) =>
+    draft !== null && currentLocation.pathname !== nextLocation.pathname
+  )
+  useEffect(() => {
+    if (blocker.state !== 'blocked') return
+    if (window.confirm(LEAVE_WARNING)) blocker.proceed()
+    else blocker.reset()
+  }, [blocker])
+
+  // Refresh, closing the tab, or typing a new address.
+  useEffect(() => {
+    if (draft === null) return
+    const onBeforeUnload = (e) => {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [draft === null]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---------- reading photos ----------
+
   const releaseUrls = () => {
     urlsRef.current.forEach((url) => URL.revokeObjectURL(url))
     urlsRef.current = []
   }
 
-  // On leaving the page: release thumbnails and stop any read in progress.
+  // On leaving the page: release thumbnails and stop any work in progress.
   useEffect(() => () => {
     runRef.current++
+    placeRunRef.current++
     releaseUrls()
   }, [])
+
+  const clearPlaces = () => {
+    placeRunRef.current++
+    requestedRef.current = new Set()
+    placesRef.current = {}
+    setPlaces({})
+  }
 
   const handleFiles = async (fileList) => {
     const all = Array.from(fileList || [])
@@ -72,7 +127,8 @@ export default function TripImport() {
     const files = images.slice(0, MAX_PHOTOS)
     const run = ++runRef.current
     releaseUrls()
-    setPhotos([])
+    clearPlaces()
+    setDraft(null)
     setProgress({ done: 0, total: files.length })
 
     const results = new Array(files.length)
@@ -91,8 +147,11 @@ export default function TripImport() {
         if (run !== runRef.current) return
         const url = URL.createObjectURL(file)
         urlsRef.current.push(url)
+        // The original File, taken time and location stay with the photo
+        // for the save step.
         results[i] = {
           id: `${i}-${file.name}`,
+          file,
           name: file.name,
           url,
           takenAt: pickTakenAt(exif),
@@ -105,23 +164,27 @@ export default function TripImport() {
     await Promise.all(Array.from({ length: Math.min(READ_CONCURRENCY, files.length) }, worker))
     if (run !== runRef.current) return
 
-    setPhotos(results)
+    const { groups, unsorted } = groupPhotos(results)
+    setDraft(createDraft(groups, unsorted))
     setProgress(null)
   }
 
-  const reset = () => {
+  const startOver = () => {
+    if (draft && !window.confirm('Choose different photos? Your trip draft will be lost.')) return
     runRef.current++
     releaseUrls()
-    setPhotos([])
+    clearPlaces()
+    setDraft(null)
     setProgress(null)
     setNotice(null)
   }
 
-  const { groups, unsorted } = useMemo(() => groupPhotos(photos), [photos])
+  // ---------- place names ----------
 
-  // Looks up place names for the given keys, in small batches. Only rounded
-  // coordinates are sent. Results from an older batch of photos are ignored.
-  const lookUpPlaces = async (keys, run) => {
+  // Only rounded coordinates are sent. Results for an older set of photos are ignored.
+  const lookUpPlaces = useCallback(async (keys) => {
+    const run = placeRunRef.current
+    keys.forEach((k) => requestedRef.current.add(k))
     setPlaces((prev) => {
       const next = { ...prev }
       keys.forEach((k) => { next[k] = { status: 'loading' } })
@@ -148,22 +211,45 @@ export default function TripImport() {
         return next
       })
     }
+  }, [])
+
+  // Look up any memory place not asked about yet (including new memories).
+  useEffect(() => {
+    if (!draft) return
+    const keys = [...new Set(draft.memories.map((m) => m.placeKey).filter(Boolean))]
+      .filter((k) => !requestedRef.current.has(k))
+    if (keys.length) lookUpPlaces(keys)
+  }, [draft, lookUpPlaces])
+
+  // As names arrive, fill in titles, countries and the trip name, but never
+  // anything the user edited (applyPlaces checks that).
+  useEffect(() => {
+    placesRef.current = places
+    setDraft((d) => (d ? applyPlaces(d, places) : d))
+  }, [places])
+
+  const retryPlace = (key) => {
+    requestedRef.current.delete(key)
+    lookUpPlaces([key])
   }
 
-  // New groups: look up every distinct place once.
-  useEffect(() => {
-    const run = ++placeRunRef.current
-    setPlaces({})
-    const keys = [...new Set(groups.filter((g) => g.center).map((g) => placeKey(g.center)))]
-    if (keys.length) lookUpPlaces(keys, run)
-    return () => { placeRunRef.current++ }
-  }, [groups])
+  // Every edit goes through here, so a new memory picks up a place name
+  // that's already known.
+  const change = (fn) => setDraft((d) => (d ? applyPlaces(fn(d), placesRef.current) : d))
 
-  const retryPlace = (key) => lookUpPlaces([key], placeRunRef.current)
-  const findingPlaces = Object.values(places).some((p) => p.status === 'loading')
-  const anyPlaces = groups.some((g) => g.center)
+  // ---------- render ----------
+
   const reading = progress !== null
-  const guessedCount = groups.reduce((n, g) => n + g.photos.filter((p) => p.locationGuessed).length, 0)
+  const today = localToday()
+  const issues = draft ? findIssues(draft, today) : []
+  const findingPlaces = Object.values(places).some((p) => p.status === 'loading')
+  const anyPlaces = draft?.memories.some((m) => m.placeKey)
+
+  // The viewer only steps through the photos of the section it was opened from.
+  const viewerMemory = viewer && viewer.from !== UNSORTED ? draft?.memories.find((m) => m.id === viewer.from) : null
+  const viewerIds = !viewer || !draft ? [] : viewer.from === UNSORTED ? draft.unsorted : viewerMemory?.photoIds || []
+  const viewerPhotos = viewerIds.map((id) => draft.photos[id]).filter(Boolean)
+  const openViewer = (from, index) => setViewer({ from, index })
 
   const onDrop = (e) => {
     e.preventDefault()
@@ -176,12 +262,12 @@ export default function TripImport() {
       <header className="trip-import-header">
         <h1>Import a Trip from Photos</h1>
         <p className="trip-import-subtitle">
-          Pick up to {MAX_PHOTOS} photos and we'll sort them into stops by day and place, using the date and
-          location your camera saved. This is only a preview: nothing is uploaded or saved.
+          Pick up to {MAX_PHOTOS} photos and we'll turn them into a draft trip, with a memory for each day and
+          place, using the date and location your camera saved. Nothing is uploaded or saved yet.
         </p>
       </header>
 
-      {photos.length === 0 && !reading && (
+      {!draft && !reading && (
         <div
           className={`card trip-import-drop${dragging ? ' dragging' : ''}`}
           onDragOver={(e) => { e.preventDefault(); setDragging(true) }}
@@ -213,49 +299,44 @@ export default function TripImport() {
         </div>
       )}
 
-      {photos.length > 0 && (
+      {draft && (
         <>
           <div className="trip-import-summary">
             <p>
-              {photos.length} {photos.length === 1 ? 'photo' : 'photos'} · {groups.length}{' '}
-              {groups.length === 1 ? 'stop' : 'stops'}
-              {unsorted.length > 0 && ` · ${unsorted.length} unsorted`}
-              {guessedCount > 0 && ` · ${guessedCount} with a guessed location`}
+              {plural(Object.keys(draft.photos).length, 'photo')} · {plural(draft.memories.length, 'memory', 'memories')}
+              {draft.unsorted.length > 0 && ` · ${draft.unsorted.length} unsorted`}
               {findingPlaces && ' · Finding places…'}
+              {issues.length > 0 && (
+                <> · <a href="#trip-draft-checklist" className="trip-draft-fix-link">{plural(issues.length, 'thing')} to fix</a></>
+              )}
             </p>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={reset}>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={startOver}>
               Choose Different Photos
             </button>
           </div>
 
-          {groups.length === 0 && (
-            <p className="trip-import-empty">None of these photos have a date, so they couldn't be grouped.</p>
-          )}
+          <TripDetails draft={draft} issues={issues} change={change} />
 
+          <h2 className="trip-draft-section-title">Memories</h2>
+          {draft.memories.length === 0 && (
+            <p className="trip-import-empty">
+              No memories yet. Use “Move to… → New memory” on a photo below to start one.
+            </p>
+          )}
           <div className="trip-import-groups">
-            {groups.map((group) => (
-              <section key={group.id} className="card trip-import-group">
-                <header className="trip-import-group-header">
-                  <div>
-                    <h2>{formatDate(`${group.day}T00:00:00Z`, { weekday: 'short', year: 'numeric', month: 'long', day: 'numeric' })}</h2>
-                    <p className="trip-import-group-meta">
-                      {group.placeKnown ? (
-                        <PlaceLabel
-                          coords={group.center}
-                          lookup={places[placeKey(group.center)]}
-                          onRetry={() => retryPlace(placeKey(group.center))}
-                        />
-                      ) : 'Unknown place'}
-                      {' · '}
-                      {group.startTime === group.endTime ? group.startTime : `${group.startTime}–${group.endTime}`}
-                    </p>
-                  </div>
-                  <span className="trip-import-count">
-                    {group.photos.length} {group.photos.length === 1 ? 'photo' : 'photos'}
-                  </span>
-                </header>
-                <PhotoGrid photos={group.photos} />
-              </section>
+            {draft.memories.map((memory, index) => (
+              <MemoryDraft
+                key={memory.id}
+                memory={memory}
+                index={index}
+                draft={draft}
+                today={today}
+                lookup={memory.placeKey ? places[memory.placeKey] : null}
+                issues={issues.filter((i) => i.memoryId === memory.id)}
+                change={change}
+                onRetry={() => retryPlace(memory.placeKey)}
+                onOpen={openViewer}
+              />
             ))}
           </div>
 
@@ -268,30 +349,177 @@ export default function TripImport() {
             </p>
           )}
 
-          {unsorted.length > 0 && (
-            <section className="card trip-import-group trip-import-unsorted">
+          {draft.unsorted.length > 0 && (
+            <section className="card trip-import-group trip-import-unsorted" aria-labelledby="unsorted-title">
               <header className="trip-import-group-header">
                 <div>
-                  <h2>Unsorted</h2>
-                  <p className="trip-import-group-meta">No date found in these photos</p>
+                  <h2 id="unsorted-title">Unsorted</h2>
+                  <p className="trip-import-group-meta">
+                    These photos won't be part of the trip unless you move them into a memory.
+                  </p>
                 </div>
-                <span className="trip-import-count">
-                  {unsorted.length} {unsorted.length === 1 ? 'photo' : 'photos'}
-                </span>
+                <span className="trip-import-count">{plural(draft.unsorted.length, 'photo')}</span>
               </header>
-              <PhotoGrid photos={unsorted} />
+              <PhotoGrid photoIds={draft.unsorted} from={UNSORTED} draft={draft} change={change} onOpen={openViewer} />
             </section>
           )}
+
+          <Checklist draft={draft} issues={issues} />
         </>
+      )}
+
+      {viewerPhotos.length > 0 && (
+        <Lightbox
+          key={`${viewer.from}-${viewer.index}`}
+          photos={viewerPhotos.map((p) => p.url)}
+          startIndex={viewer.index}
+          alt={viewer.from === UNSORTED ? 'Unsorted' : viewerMemory?.title || 'Memory'}
+          caption={(i) => photoCaption(viewerPhotos[i])}
+          fallback={(i) => viewerPhotos[i].name}
+          onClose={() => setViewer(null)}
+        />
       )}
     </div>
   )
 }
 
-// Place name for a group: flag, city and country once found; otherwise the
-// rounded coordinates, with a retry button if the lookup failed.
-function PlaceLabel({ coords, lookup, onRetry }) {
-  const coordText = formatCoords(roundCoords(coords))
+// ---------- trip details ----------
+
+function TripDetails({ draft, issues, change }) {
+  const { trip } = draft
+  const has = (field) => issues.some((i) => i.memoryId === null && i.field === field)
+  return (
+    <section className="card trip-draft-details" aria-labelledby="trip-details-title">
+      <h2 id="trip-details-title" className="trip-draft-card-title">Trip Details</h2>
+      <div className="field">
+        <label htmlFor="trip-name">Trip Name</label>
+        <input
+          id="trip-name"
+          value={trip.name}
+          onChange={(e) => change((d) => updateTrip(d, 'name', e.target.value))}
+          placeholder="Finding places…"
+          aria-invalid={has('name')}
+        />
+      </div>
+      <div className="field">
+        <label>Countries</label>
+        <CountryMultiSelect
+          value={trip.countryCodes}
+          onChange={(codes) => change((d) => updateTrip(d, 'countryCodes', codes))}
+        />
+      </div>
+      <div className="trip-draft-row">
+        <div className="field">
+          <label htmlFor="trip-start">Start Date</label>
+          <input
+            id="trip-start"
+            type="date"
+            value={trip.startDate}
+            onChange={(e) => change((d) => updateTrip(d, 'startDate', e.target.value))}
+            aria-invalid={has('startDate')}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="trip-end">End Date</label>
+          <input
+            id="trip-end"
+            type="date"
+            value={trip.endDate}
+            min={trip.startDate || undefined}
+            onChange={(e) => change((d) => updateTrip(d, 'endDate', e.target.value))}
+            aria-invalid={has('endDate')}
+          />
+        </div>
+      </div>
+    </section>
+  )
+}
+
+// ---------- one draft memory ----------
+
+function MemoryDraft({ memory, index, draft, today, lookup, issues, change, onRetry, onOpen }) {
+  const id = memory.id
+  const has = (field) => issues.some((i) => i.field === field)
+  const set = (field) => (e) => change((d) => updateMemory(d, id, field, e.target.value))
+  const times = memory.photoIds.map((pid) => draft.photos[pid]?.takenAt?.time).filter(Boolean)
+
+  return (
+    <section className="card trip-import-group trip-draft-memory" aria-label={memory.title || `Memory ${index + 1}`}>
+      <header className="trip-import-group-header">
+        <div>
+          <p className="trip-import-group-meta">
+            {memory.placeKey ? (
+              <PlaceLabel placeKey={memory.placeKey} lookup={lookup} onRetry={onRetry} />
+            ) : 'Unknown place'}
+            {times.length > 0 && ` · ${times[0] === times[times.length - 1] ? times[0] : `${times[0]}–${times[times.length - 1]}`}`}
+          </p>
+        </div>
+        <div className="trip-draft-memory-actions">
+          <span className="trip-import-count">{plural(memory.photoIds.length, 'photo')}</span>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => change((d) => deleteMemory(d, id))}
+            aria-label={`Delete memory ${memory.title || index + 1}. Its photos move to Unsorted.`}
+          >
+            Delete
+          </button>
+        </div>
+      </header>
+
+      {issues.length > 0 && (
+        <ul className="trip-draft-issues">
+          {issues.map((issue, i) => <li key={i}>{issue.message}</li>)}
+        </ul>
+      )}
+
+      <div className="trip-draft-fields">
+        <div className="field">
+          <label htmlFor={`${id}-title`}>Title</label>
+          <input
+            id={`${id}-title`}
+            value={memory.title}
+            onChange={set('title')}
+            placeholder={lookup?.status === 'loading' ? 'Finding places…' : 'Name this memory'}
+            aria-invalid={has('title')}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor={`${id}-country`}>Country</label>
+          <select id={`${id}-country`} value={memory.countryCode} onChange={set('countryCode')} aria-invalid={has('countryCode')}>
+            <option value="">Select a country…</option>
+            {COUNTRY_LIST.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor={`${id}-date`}>Date</label>
+          <input id={`${id}-date`} type="date" value={memory.date} max={today} onChange={set('date')} aria-invalid={has('date')} />
+        </div>
+      </div>
+
+      <div className="field">
+        <label htmlFor={`${id}-description`}>Journal Entry</label>
+        <textarea
+          id={`${id}-description`}
+          value={memory.description}
+          onChange={set('description')}
+          placeholder="What made this stop memorable?"
+          rows={3}
+        />
+      </div>
+
+      {memory.photoIds.length > 0
+        ? <PhotoGrid photoIds={memory.photoIds} from={id} draft={draft} change={change} onOpen={onOpen} />
+        : <p className="trip-import-empty">No photos in this memory.</p>}
+    </section>
+  )
+}
+
+// Flag, city and country once found; otherwise the rounded coordinates,
+// with a retry button if the lookup failed.
+function PlaceLabel({ placeKey, lookup, onRetry }) {
+  const [lat, lon] = placeKey.split(',').map(Number)
+  const coordText = formatCoords(roundCoords({ lat, lon }))
 
   if (!lookup || lookup.status === 'loading') {
     return <span className="trip-import-place-pending">{coordText} · Finding places…</span>
@@ -319,16 +547,65 @@ function PlaceLabel({ coords, lookup, onRetry }) {
   )
 }
 
-function PhotoGrid({ photos }) {
+// ---------- photos ----------
+
+const memoryLabel = (m, i) =>
+  `${m.title.trim() || `Memory ${i + 1}`}${m.date ? ` · ${formatDate(`${m.date}T00:00:00Z`, { month: 'short', day: 'numeric' })}` : ''}`
+
+// "Taken at 10:00 · Location guessed"
+function photoCaption(photo) {
+  const parts = [photo.takenAt ? `Taken at ${photo.takenAt.time}` : 'No time recorded']
+  if (photo.locationGuessed) parts.push('Location guessed')
+  return parts.join(' · ')
+}
+
+function PhotoGrid({ photoIds, from, draft, change, onOpen }) {
+  const targets = draft.memories
+    .map((m, i) => ({ value: m.id, label: memoryLabel(m, i) }))
+    .filter((t) => t.value !== from)
+
   return (
-    <ul className="trip-import-thumbs">
-      {photos.map((photo) => (
-        <li key={photo.id} className="trip-import-thumb" title={photo.name}>
-          <Thumb photo={photo} />
-          {photo.takenAt && <span className="trip-import-time">{photo.takenAt.time}</span>}
-          {photo.locationGuessed && <span className="trip-import-guessed">Location guessed</span>}
-        </li>
-      ))}
+    <ul className="trip-import-thumbs trip-draft-thumbs">
+      {photoIds.map((pid, index) => {
+        const photo = draft.photos[pid]
+        if (!photo) return null
+        return (
+          <li key={pid} className="trip-draft-photo">
+            {/* Only this button opens the viewer; the controls below are separate. */}
+            <button
+              type="button"
+              className="trip-import-thumb trip-draft-thumb-btn"
+              title={photo.name}
+              onClick={() => onOpen(from, index)}
+              aria-label={`View ${photo.name}${photo.takenAt ? `, taken at ${photo.takenAt.time}` : ''}${photo.locationGuessed ? ', location guessed' : ''}`}
+            >
+              <Thumb photo={photo} />
+              {photo.takenAt && <span className="trip-import-time">{photo.takenAt.time}</span>}
+              {photo.locationGuessed && <span className="trip-import-guessed">Location guessed</span>}
+            </button>
+            <div className="trip-draft-photo-controls">
+              <select
+                value=""
+                onChange={(e) => e.target.value && change((d) => movePhoto(d, pid, e.target.value))}
+                aria-label={`Move ${photo.name} to…`}
+              >
+                <option value="" disabled>Move to…</option>
+                {targets.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                <option value={NEW_MEMORY}>New memory</option>
+                {from !== UNSORTED && <option value={UNSORTED}>Unsorted (leave out)</option>}
+              </select>
+              <button
+                type="button"
+                className="trip-draft-remove"
+                onClick={() => change((d) => removePhoto(d, pid))}
+                aria-label={`Remove ${photo.name} from the import`}
+              >
+                ×
+              </button>
+            </div>
+          </li>
+        )
+      })}
     </ul>
   )
 }
@@ -336,6 +613,36 @@ function PhotoGrid({ photos }) {
 // Some formats (e.g. HEIC outside Safari) can't be shown by the browser.
 function Thumb({ photo }) {
   const [failed, setFailed] = useState(false)
-  if (failed) return <div className="trip-import-thumb-fallback">{photo.name}</div>
+  if (failed) return <span className="trip-import-thumb-fallback">{photo.name}</span>
   return <img src={photo.url} alt={photo.name} loading="lazy" decoding="async" onError={() => setFailed(true)} />
+}
+
+// ---------- what still needs fixing ----------
+
+function Checklist({ draft, issues }) {
+  const inTrip = photosInTrip(draft)
+  return (
+    <section id="trip-draft-checklist" className="card trip-draft-checklist" aria-labelledby="checklist-title">
+      <h2 id="checklist-title" className="trip-draft-card-title">
+        {issues.length ? `Before saving, fix ${plural(issues.length, 'thing')}` : 'Ready to save'}
+      </h2>
+      {issues.length > 0 ? (
+        <ul className="trip-draft-issues">
+          {issues.map((issue, i) => <li key={i}>{issue.message}</li>)}
+        </ul>
+      ) : (
+        <p className="trip-draft-ok">Everything looks good.</p>
+      )}
+      <p className="trip-draft-save-note">
+        {plural(inTrip, 'photo')} in {plural(draft.memories.length, 'memory', 'memories')} will be saved.
+        {draft.unsorted.length > 0 && ` ${plural(draft.unsorted.length, 'unsorted photo')} will be left out.`}
+      </p>
+      <div className="trip-draft-save">
+        <button type="button" className="btn btn-primary" disabled title="Saving comes in the next step">
+          Save Trip
+        </button>
+        <span className="trip-draft-save-hint">Saving is coming soon.</span>
+      </div>
+    </section>
+  )
 }

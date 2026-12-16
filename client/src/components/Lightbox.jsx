@@ -7,9 +7,13 @@ import './Lightbox.css'
 //   startIndex  photo to open on
 //   onClose     called when the viewer should close
 //   alt         optional text used for each photo's alt ("<alt> photo 2")
-export default function Lightbox({ photos, startIndex = 0, onClose, alt = '' }) {
+//   caption     optional (index) => text shown under the photo
+//   fallback    optional (index) => text shown instead of a photo the browser
+//               can't display (e.g. HEIC); without it a broken image shows as is
+export default function Lightbox({ photos, startIndex = 0, onClose, alt = '', caption, fallback }) {
   const count = photos.length
   const [index, setIndex] = useState(() => clamp(startIndex, count))
+  const [failed, setFailed] = useState({}) // index -> true when the image couldn't load
   const closeRef = useRef(null)
 
   const prev = useCallback(() => setIndex((i) => (i - 1 + count) % count), [count])
@@ -46,6 +50,22 @@ export default function Lightbox({ photos, startIndex = 0, onClose, alt = '' }) 
   }
 
   const label = alt ? `${alt} photo ${index + 1}` : `Photo ${index + 1}`
+  const captionText = caption ? caption(index) : null
+
+  const image = fallback && failed[index] ? (
+    <div className="lightbox-fallback" role="img" aria-label={label}>
+      <p>This photo can't be shown in your browser.</p>
+      <p className="lightbox-fallback-name">{fallback(index)}</p>
+    </div>
+  ) : (
+    <img
+      key={index}
+      className="lightbox-image"
+      src={photos[index]}
+      alt={label}
+      onError={fallback ? () => setFailed((f) => ({ ...f, [index]: true })) : undefined}
+    />
+  )
 
   return createPortal(
     <div
@@ -55,7 +75,12 @@ export default function Lightbox({ photos, startIndex = 0, onClose, alt = '' }) 
       aria-label="Photo viewer"
       onClick={handleBackdropClick}
     >
-      <img className="lightbox-image" src={photos[index]} alt={label} />
+      {captionText ? (
+        <figure className="lightbox-figure">
+          {image}
+          <figcaption className="lightbox-caption">{captionText}</figcaption>
+        </figure>
+      ) : image}
 
       <button ref={closeRef} type="button" className="lightbox-btn lightbox-close" onClick={onClose} aria-label="Close photo viewer">
         ×
