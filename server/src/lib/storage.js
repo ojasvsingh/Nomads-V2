@@ -8,6 +8,7 @@ const path = require('path')
 const crypto = require('crypto')
 const { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand } = require('@aws-sdk/client-s3')
 const { getSignedUrl } = require('@aws-sdk/s3-request-presigner')
+const { createPresignedPost } = require('@aws-sdk/s3-presigned-post')
 
 const REQUIRED_ENV = ['AWS_REGION', 'S3_BUCKET', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY']
 const missing = REQUIRED_ENV.filter((name) => !process.env[name])
@@ -21,19 +22,36 @@ if (missing.length) {
 const REGION = process.env.AWS_REGION
 const BUCKET = process.env.S3_BUCKET
 const URL_TTL_SECONDS = 60 * 60
+// Direct browser uploads (presigned POST): resized JPEGs only, up to 10 MB,
+// and the permission must be used within 5 minutes.
+const UPLOAD_MAX_BYTES = 10 * 1024 * 1024
+const UPLOAD_TTL_SECONDS = 5 * 60
+const UPLOAD_CONTENT_TYPE = 'image/jpeg'
 // Links from before the move to S3 looked like http://host/uploads/<filename>.
 const LEGACY_PREFIX = '/uploads/'
 
 // Credentials are read from AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY.
 const s3 = new S3Client({ region: REGION })
 
-// Saves an uploaded file ({ buffer, originalname, mimetype }, as multer's
-// memoryStorage gives it) under a new random filename and returns that name.
-async function saveFile({ buffer, originalname, mimetype }) {
-  const ext = path.extname(originalname || '').toLowerCase().replace(/[^a-z0-9.]/g, '')
-  const filename = crypto.randomUUID() + ext
-  await putFile(filename, buffer, mimetype)
-  return filename
+// Permission for the browser to upload one photo straight to S3, under a new
+// random filename. S3 itself enforces the rules signed into it: this exact
+// key, Content-Type image/jpeg, at most 10 MB, within 5 minutes.
+// Returns { filename, url, fields, viewUrl }: POST a multipart form to `url`
+// with every field in `fields` and then the file as `file`. viewUrl is a
+// normal (1 hour) viewing link for once the upload has finished.
+async function createUploadPermission() {
+  const filename = `${crypto.randomUUID()}.jpg`
+  const { url, fields } = await createPresignedPost(s3, {
+    Bucket: BUCKET,
+    Key: filename,
+    Fields: { 'Content-Type': UPLOAD_CONTENT_TYPE },
+    Conditions: [
+      ['eq', '$Content-Type', UPLOAD_CONTENT_TYPE],
+      ['content-length-range', 1, UPLOAD_MAX_BYTES]
+    ],
+    Expires: UPLOAD_TTL_SECONDS
+  })
+  return { filename, url, fields, viewUrl: await toUrl(filename) }
 }
 
 // Stores a file under an exact filename (used by the local -> S3 copy script).
@@ -117,7 +135,7 @@ function isPresignedUrl(value) {
   }
 }
 
-// True for a bare filename exactly as saveFile() creates them
+// True for a bare filename exactly as createUploadPermission() creates them
 // ("<uuid>.<ext>"), and nothing else: no URLs, paths or other names.
 const UPLOAD_NAME_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\.[a-z0-9]{1,8})?$/
 function isUploadFilename(value) {
@@ -147,4 +165,13 @@ function isS3PathStyleHost(host) {
   )
 }
 
-module.exports = { saveFile, putFile, exists, toUrl, toFilename, isPresignedUrl, isUploadFilename }
+module.exports = {
+  createUploadPermission,
+  putFile, // used by scripts/upload-photos-to-s3.js
+  exists, //  used by scripts/upload-photos-to-s3.js
+  toUrl,
+  toFilename,
+  isPresignedUrl,
+  isUploadFilename,
+  UPLOAD_MAX_BYTES
+}

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { getTrip, updateTrip, deleteTrip } from '../api/trips'
-import { uploadPhotos } from '../api/memories'
+import { uploadPhotos } from '../utils/photoUpload'
 import { getFlagEmoji, getCountryName } from '../utils/countries'
 import { formatDate as formatUTCDate } from '../utils/dates'
 import MemoryCard from '../components/MemoryCard'
@@ -68,11 +68,13 @@ export default function Trip() {
     const file = e.target.files[0]
     e.target.value = ''
     if (!file) return
+    setError(null)
     try {
-      const res = await uploadPhotos([file])
-      setForm((prev) => ({ ...prev, coverPhoto: res.data.urls[0] }))
+      const [uploaded] = await uploadPhotos([file])
+      // The viewing link shows it now; the server stores just the filename.
+      setForm((prev) => ({ ...prev, coverPhoto: uploaded.url }))
     } catch (err) {
-      setError('Failed to upload cover photo')
+      setError(err.message || "Couldn't upload the cover photo. Please try again.")
     }
   }
 

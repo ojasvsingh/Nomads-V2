@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useMemo } from 'react'
 import { COUNTRY_LIST, getCountryName } from '../utils/countries'
-import { uploadPhotos } from '../api/memories'
+import { uploadPhotos } from '../utils/photoUpload'
 import { getTrips } from '../api/trips'
 import { formatDate } from '../utils/dates'
 import './MemoryForm.css'
@@ -27,6 +27,9 @@ export default function MemoryForm({ initialValues, onSubmit, submitLabel, error
 
   const [submitting, setSubmitting] = useState(false)
   const [uploadError, setUploadError] = useState(null)
+  // Kept across attempts, so a retry doesn't resize or upload a photo again.
+  const resizedRef = useRef(new WeakMap()) // File -> resized JPEG
+  const uploadedRef = useRef(new WeakMap()) // File -> { filename, url }
   const fileInputRef = useRef(null)
 
   const [trips, setTrips] = useState([])
@@ -80,22 +83,25 @@ export default function MemoryForm({ initialValues, onSubmit, submitLabel, error
     setSubmitting(true)
     setUploadError(null)
     try {
-      let photoUrls = [...existingPhotos]
+      let photos = [...existingPhotos]
       if (newFiles.length > 0) {
+        const files = newFiles.map((f) => f.file)
+        const todo = files.filter((f) => !uploadedRef.current.has(f))
         try {
-          const res = await uploadPhotos(newFiles.map(f => f.file))
-          photoUrls = [...photoUrls, ...res.data.urls]
+          await uploadPhotos(todo, {
+            resized: resizedRef.current,
+            onUploaded: (i, result) => uploadedRef.current.set(todo[i], result)
+          })
         } catch (err) {
           // Keep the form and picked photos as they are, and don't save the memory.
-          setUploadError(
-            err.response?.data?.error ||
-            "Couldn't upload your photos. Check your connection and try again."
-          )
+          setUploadError(err.message || "Couldn't upload your photos. Please try again.")
           return
         }
+        // New photos are saved by filename; the server turns them into links.
+        photos = [...photos, ...files.map((f) => uploadedRef.current.get(f).filename)]
       }
       const country = COUNTRY_LIST.find((c) => c.code === form.countryCode)?.name || ''
-      await onSubmit({ ...form, country, photos: photoUrls, tripId: form.tripId || null })
+      await onSubmit({ ...form, country, photos, tripId: form.tripId || null })
     } finally {
       setSubmitting(false)
     }

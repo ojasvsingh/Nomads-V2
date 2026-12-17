@@ -6,8 +6,7 @@ import {
   createDraft, applyPlaces, updateTrip, updateMemory, deleteMemory, movePhoto, removePhoto,
   findIssues, photosInTrip, buildImportPayload, NEW_MEMORY, UNSORTED
 } from '../utils/tripDraft'
-import { resizeForUpload } from '../utils/imageResize'
-import { uploadPhotos } from '../api/memories'
+import { uploadPhotos, PhotoUploadError } from '../utils/photoUpload'
 import { importTrip } from '../api/trips'
 import { formatDate } from '../utils/dates'
 import { COUNTRY_LIST, alpha2ToAlpha3, getFlagEmoji, getCountryName } from '../utils/countries'
@@ -22,8 +21,6 @@ const READ_CONCURRENCY = 4
 // Places per request. The server looks up about one new place per second,
 // so small batches let names appear as they arrive.
 const PLACE_BATCH = 10
-// Photos uploaded at the same time while saving.
-const UPLOAD_CONCURRENCY = 3
 const LEAVE_WARNING = 'Leave this page? Your trip draft will be lost.'
 
 // Raw values only: dates stay as the camera wrote them, with no time zone
@@ -79,6 +76,7 @@ export default function TripImport() {
   const [saveError, setSaveError] = useState(null)
   const [unreadable, setUnreadable] = useState([]) // photo ids the browser couldn't decode
   const uploadedRef = useRef(new Map()) // photoId -> uploaded filename; kept across retries
+  const resizedRef = useRef(new WeakMap()) // File -> resized JPEG, so a retry never resizes twice
   const savingRef = useRef(false) // guards against double saves
   const savedRef = useRef(false) // once saved, leaving needs no warning
   const saving = save !== null
@@ -203,6 +201,7 @@ export default function TripImport() {
 
   const resetSave = () => {
     uploadedRef.current = new Map()
+    resizedRef.current = new WeakMap()
     setSaveError(null)
     setUnreadable([])
   }
@@ -230,43 +229,31 @@ export default function TripImport() {
     setSave({ phase: 'uploading', done, total: ids.length })
 
     try {
-      const bad = []
-      let failure = null
-      let next = 0
-      const worker = async () => {
-        while (next < todo.length && !failure) {
-          const id = todo[next++]
-          let file
-          try {
-            file = await resizeForUpload(snapshot.photos[id].file)
-          } catch {
-            bad.push(id)
-            continue
-          }
-          try {
-            const res = await uploadPhotos([file])
-            uploadedRef.current.set(id, res.data.filenames[0])
+      // Every photo that finishes is recorded straight away, so a retry
+      // skips it even if this attempt fails part-way.
+      const files = todo.map((id) => snapshot.photos[id].file)
+      try {
+        await uploadPhotos(files, {
+          resized: resizedRef.current,
+          onUploaded: (i, result) => {
+            uploadedRef.current.set(todo[i], result.filename)
             done++
             setSave({ phase: 'uploading', done, total: ids.length })
-          } catch (err) {
-            failure = failure || err
           }
+        })
+      } catch (err) {
+        if (err instanceof PhotoUploadError && err.kind === 'unreadable') {
+          const bad = todo.filter((id, i) => err.files.includes(files[i]))
+          setUnreadable(bad)
+          setSaveError(
+            `Your browser couldn't read ${plural(bad.length, 'photo')}. Remove ${bad.length === 1 ? 'it' : 'them'} below, then save again.`
+          )
+        } else {
+          setSaveError(
+            `${err.message || "Couldn't upload all the photos."} ` +
+            `${plural(done, 'photo')} of ${ids.length} uploaded; retrying skips those.`
+          )
         }
-      }
-      await Promise.all(Array.from({ length: Math.min(UPLOAD_CONCURRENCY, todo.length) }, worker))
-
-      if (bad.length) {
-        setUnreadable(bad)
-        setSaveError(
-          `Your browser couldn't read ${plural(bad.length, 'photo')}. Remove ${bad.length === 1 ? 'it' : 'them'} below, then save again.`
-        )
-        return
-      }
-      if (failure) {
-        setSaveError(
-          `${failure.response?.data?.error || "Couldn't upload all the photos. Check your connection."} ` +
-          `${plural(done, 'photo')} of ${ids.length} uploaded; retrying skips those.`
-        )
         return
       }
 
