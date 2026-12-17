@@ -7,6 +7,8 @@ import { formatDate as formatUTCDate } from '../utils/dates'
 import MemoryCard from '../components/MemoryCard'
 import CountryMultiSelect from '../components/CountryMultiSelect'
 import ChoiceDialog from '../components/ChoiceDialog'
+// Small; it fetches the map library itself only when the Map tab is opened.
+import TripMap from '../components/TripMap'
 import './Trip.css'
 
 function formatDate(date) {
@@ -232,6 +234,9 @@ export default function Trip() {
               <button className={tab === 'media' ? 'active' : ''} onClick={() => setTab('media')}>
                 Media ({media.length})
               </button>
+              <button className={tab === 'map' ? 'active' : ''} onClick={() => setTab('map')}>
+                Map
+              </button>
               <Link
                 to="/memories/create"
                 state={{ tripId: trip.id, countryCode: trip.countryCodes?.[0] }}
@@ -252,6 +257,8 @@ export default function Trip() {
                 <p className="trip-empty">No memories logged for this trip yet.</p>
               )
             )}
+
+            {tab === 'map' && <TripMap memories={memories} />}
 
             {tab === 'media' && (
               media.length > 0 ? (

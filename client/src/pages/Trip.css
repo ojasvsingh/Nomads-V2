@@ -132,3 +132,10 @@
 .trip-empty {
   color: var(--ink-light);
 }
+
+/* Three tabs plus "Add Memory" wrap onto two lines on phones. */
+@media (max-width: 560px) {
+  .trip-tabs {
+    flex-wrap: wrap;
+  }
+}

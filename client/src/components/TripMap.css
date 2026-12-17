@@ -1,0 +1,168 @@
+.trip-map-frame {
+  position: relative;
+  height: min(62vh, 540px);
+  min-height: 320px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--paper-dark);
+}
+
+.trip-map-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.trip-map-status {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 24px;
+  text-align: center;
+  color: var(--ink-light);
+  font-weight: 700;
+  background: var(--paper-dark);
+}
+
+.trip-map-error {
+  color: var(--terracotta-dark);
+}
+
+.trip-map-error p {
+  margin: 0;
+  max-width: 360px;
+}
+
+/* Pins: amber with navy numbers, like stamps on the scrapbook map. */
+.trip-map-pin {
+  min-width: 30px;
+  height: 30px;
+  padding: 0 8px;
+  border: 2px solid var(--navy);
+  border-radius: 999px;
+  background: var(--amber);
+  color: var(--navy);
+  font-family: var(--font-body);
+  font-size: 0.85rem;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(43, 58, 74, 0.35);
+}
+
+.trip-map-pin:hover {
+  background: var(--terracotta);
+  color: var(--paper);
+}
+
+.trip-map-pin:focus-visible {
+  outline: 3px solid var(--navy);
+  outline-offset: 2px;
+}
+
+/* Popup */
+.trip-map-popup {
+  font-family: var(--font-body);
+  color: var(--ink);
+}
+
+.trip-map-popup section + section {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.trip-map-popup h4 {
+  margin: 0 0 2px;
+  font-family: var(--font-heading);
+  font-size: 1.05rem;
+  color: var(--navy);
+}
+
+.trip-map-popup-meta {
+  margin: 0 0 6px;
+  font-size: 0.8rem;
+  color: var(--ink-light);
+}
+
+.trip-map-popup ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.trip-map-popup a {
+  color: var(--terracotta-dark);
+  font-weight: 700;
+}
+
+.trip-map .maplibregl-popup-content {
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--paper);
+  box-shadow: var(--shadow-md);
+}
+
+.trip-map .maplibregl-popup-close-button {
+  font-size: 1.1rem;
+  padding: 0 6px;
+  color: var(--ink-light);
+}
+
+/* No locations */
+.trip-map-empty {
+  padding: 36px 24px;
+  border: 2px dashed var(--border-strong);
+  border-radius: 10px;
+  text-align: center;
+  color: var(--ink-light);
+}
+
+.trip-map-empty p {
+  margin: 0 auto;
+  max-width: 420px;
+  line-height: 1.6;
+}
+
+.trip-map-empty .trip-map-empty-title {
+  font-family: var(--font-heading);
+  font-size: 1.25rem;
+  color: var(--ink);
+  margin-bottom: 6px;
+}
+
+/* Memories without a place */
+.trip-map-unlocated {
+  margin-top: 18px;
+}
+
+.trip-map-unlocated h3 {
+  margin: 0 0 8px;
+  font-family: var(--font-heading);
+  font-size: 1.1rem;
+  color: var(--ink);
+}
+
+.trip-map-unlocated ul {
+  margin: 0;
+  padding-left: 20px;
+  color: var(--ink-light);
+  line-height: 1.8;
+}
+
+.trip-map-unlocated a {
+  color: var(--terracotta-dark);
+  font-weight: 700;
+}
+
+@media (max-width: 600px) {
+  .trip-map-frame {
+    height: 60vh;
+    min-height: 280px;
+  }
+}
