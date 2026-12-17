@@ -9,6 +9,8 @@ import CountryMultiSelect from '../components/CountryMultiSelect'
 import ChoiceDialog from '../components/ChoiceDialog'
 // Small; it fetches the map library itself only when the Map tab is opened.
 import TripMap from '../components/TripMap'
+import TripReplay from '../components/TripReplay'
+import { buildRoute } from '../utils/tripRoute'
 import './Trip.css'
 
 function formatDate(date) {
@@ -27,6 +29,7 @@ export default function Trip() {
   const [tab, setTab] = useState('memories')
   // Asking whether to make the trip's private memories public too.
   const [askPublic, setAskPublic] = useState(false)
+  const [replayOpen, setReplayOpen] = useState(false)
 
   const fetchTrip = async () => {
     try {
@@ -138,6 +141,8 @@ export default function Trip() {
   }
 
   const memories = trip.memories || []
+  // The replay needs at least one memory with a place.
+  const canReplay = buildRoute(memories).stops.length > 0
   const media = memories.flatMap((m) => (m.photos || []).map((url) => ({ url, memoryId: m.id, title: m.title })))
 
   return (
@@ -166,6 +171,9 @@ export default function Trip() {
               {!trip.isPublic && <span className="private-badge trip-detail-private">Private</span>}
             </div>
             <div className="trip-detail-actions">
+              {canReplay && (
+                <button className="btn btn-primary" onClick={() => setReplayOpen(true)}>▶ Play Trip</button>
+              )}
               <button className="btn btn-secondary" onClick={startEditing}>Edit</button>
               <button className="btn btn-danger" onClick={handleDelete}>Delete</button>
             </div>
@@ -279,6 +287,8 @@ export default function Trip() {
           </>
         )}
       </div>
+
+      {replayOpen && <TripReplay trip={trip} onClose={() => setReplayOpen(false)} />}
 
       {askPublic && (
         <ChoiceDialog

@@ -2,31 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { buildRoute, routeGeoJSON, routeBounds } from '../utils/tripRoute'
 import { formatDate } from '../utils/dates'
+import { loadMaplibre, MAP_STYLE_URL } from '../utils/loadMaplibre'
 import './TripMap.css'
 
-const STYLE_URL = 'https://tiles.openfreemap.org/styles/positron'
 const ROUTE_COLOR = '#c2664a' // --terracotta
 const ROUTE_CASING = '#fdf8ee' // --paper
-
-// maplibre-gl is large, so it's only fetched when a map is first shown.
-// v6 is ESM-only with named exports (no default export). Its worker is a
-// separate file that Vite can't find on its own, so its URL is handed over
-// explicitly.
-let maplibrePromise = null
-function loadMaplibre() {
-  maplibrePromise ??= Promise.all([
-    import('maplibre-gl'),
-    import('maplibre-gl/dist/maplibre-gl-worker.mjs?url'),
-    import('maplibre-gl/dist/maplibre-gl.css')
-  ]).then(([maplibregl, worker]) => {
-    maplibregl.setWorkerUrl(worker.default)
-    return maplibregl
-  }).catch((err) => {
-    maplibrePromise = null // let a later visit try again
-    throw err
-  })
-  return maplibrePromise
-}
 
 const shortDate = (d) => formatDate(d, { month: 'short', day: 'numeric', year: 'numeric' })
 const dateRange = (stop) => {
@@ -93,7 +73,7 @@ function MapView({ route }) {
       try {
         map = new maplibregl.Map({
           container: containerRef.current,
-          style: STYLE_URL,
+          style: MAP_STYLE_URL,
           bounds,
           fitBoundsOptions: { padding: 48, maxZoom: 11 },
           // One finger scrolls the page on phones; two fingers move the map.
