@@ -1,11 +1,35 @@
 import { useState, useRef, useEffect, useMemo } from 'react'
-import { COUNTRY_LIST, getCountryName } from '../utils/countries'
+import { COUNTRY_LIST, getCountryName, getFlagEmoji } from '../utils/countries'
 import { uploadPhotos } from '../utils/photoUpload'
+import { readPhotoMetadata } from '../utils/photoMetadata'
+import { formatCoords } from '../utils/photoGrouping'
+import {
+  mainPhotoPlace, earliestPhotoMoment, placeFromReverse, placeFromSearch, searchResultLabel
+} from '../utils/memoryPlace'
+import { reversePlaces, searchPlaces } from '../api/places'
 import { getTrips } from '../api/trips'
 import { formatDate } from '../utils/dates'
 import './MemoryForm.css'
 
 const TODAY = new Date().toISOString().split('T')[0]
+
+// Today in the user's own calendar, as 'YYYY-MM-DD'.
+function localToday() {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+// A saved memory's place, if it has one. Its country is the memory's.
+function initialPlace(v) {
+  if (v?.latitude == null || v?.longitude == null) return null
+  return {
+    latitude: v.latitude,
+    longitude: v.longitude,
+    city: v.city || null,
+    countryCode: v.countryCode || null,
+    country: v.countryCode ? getCountryName(v.countryCode) : null
+  }
+}
 
 export default function MemoryForm({ initialValues, onSubmit, submitLabel, error }) {
   const [form, setForm] = useState({
@@ -15,8 +39,24 @@ export default function MemoryForm({ initialValues, onSubmit, submitLabel, error
     visitedAtEnd: initialValues?.visitedAtEnd || '',
     description: initialValues?.description || '',
     isPublic: initialValues?.isPublic ?? false,
-    tripId: initialValues?.tripId ? String(initialValues.tripId) : ''
+    tripId: initialValues?.tripId ? String(initialValues.tripId) : '',
+    startTime: initialValues?.startTime || ''
   })
+
+  // ---- place ----
+  // place: { latitude, longitude, city, countryCode, country } or null.
+  // Coordinates are always rounded to 2 decimals before they're stored here.
+  const [place, setPlace] = useState(() => initialPlace(initialValues))
+  const [placeLookup, setPlaceLookup] = useState('idle') // 'idle' | 'looking' | 'failed'
+  const [editingPlace, setEditingPlace] = useState(false)
+  const [query, setQuery] = useState('')
+  const [search, setSearch] = useState({ status: 'idle', results: [], error: null }) // 'idle' | 'searching' | 'done' | 'error'
+  const placeRef = useRef(place)
+  placeRef.current = place
+  const lookupRef = useRef(0) // bumps to cancel an older photo-place lookup
+  const placeRemovedRef = useRef(false) // after "Remove", photos don't set a place again
+  const metaRef = useRef(new WeakMap()) // File -> { takenAt, location }
+  const newFilesRef = useRef([])
 
   // existing URLs (populated in edit mode from saved memory)
   const [existingPhotos, setExistingPhotos] = useState(
@@ -54,9 +94,21 @@ export default function MemoryForm({ initialValues, onSubmit, submitLabel, error
     return list
   }, [trips, tripSort, form.countryCode])
 
+  useEffect(() => { newFilesRef.current = newFiles }, [newFiles])
+
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target
     setForm((prev) => ({ ...prev, [name]: type === 'checkbox' ? checked : value }))
+    // A different country than the place's means the place no longer fits.
+    if (name === 'countryCode' && placeRef.current?.countryCode && value !== placeRef.current.countryCode) {
+      clearPlace()
+    }
+  }
+
+  const clearPlace = () => {
+    lookupRef.current++
+    setPlace(null)
+    setPlaceLookup('idle')
   }
 
   const handleFileSelect = (e) => {
@@ -65,8 +117,80 @@ export default function MemoryForm({ initialValues, onSubmit, submitLabel, error
       file,
       preview: URL.createObjectURL(file)
     }))
-    setNewFiles(prev => [...prev, ...entries])
+    const all = [...newFilesRef.current, ...entries]
+    newFilesRef.current = all
+    setNewFiles(all)
     e.target.value = ''
+    // Read date and GPS from the originals (resizing for upload strips them).
+    Promise.all(files.map(async (file) => metaRef.current.set(file, await readPhotoMetadata(file))))
+      .then(() => fillFromPhotos())
+  }
+
+  // Fills in what the photos know, but only where the user hasn't: the date,
+  // start time, place (the one most photos were taken at) and its country.
+  const fillFromPhotos = () => {
+    const metas = newFilesRef.current.map((f) => metaRef.current.get(f.file)).filter(Boolean)
+    const moment = earliestPhotoMoment(metas, localToday())
+    if (moment) {
+      setForm((prev) => ({
+        ...prev,
+        visitedAt: prev.visitedAt || moment.date,
+        // Only a time from the same day as the memory's date makes sense.
+        startTime: prev.startTime || (!prev.visitedAt || prev.visitedAt === moment.date ? moment.time : '')
+      }))
+    }
+
+    if (placeRef.current || placeRemovedRef.current) return
+    const coords = mainPhotoPlace(metas)
+    if (!coords) return
+    const token = ++lookupRef.current
+    const pending = placeFromReverse(coords, null) // coordinates now; the name follows
+    placeRef.current = pending
+    setPlace(pending)
+    setPlaceLookup('looking')
+    reversePlaces([coords])
+      .then((res) => res.data.results[0])
+      .catch(() => null)
+      .then((result) => {
+        if (token !== lookupRef.current) return // replaced, removed or picked since
+        const found = placeFromReverse(coords, result)
+        setPlace(found)
+        setPlaceLookup(result ? 'idle' : 'failed')
+        if (found.countryCode) setForm((prev) => (prev.countryCode ? prev : { ...prev, countryCode: found.countryCode }))
+      })
+  }
+
+  // Search runs only on the button or Enter, never while typing:
+  // Nominatim doesn't allow autocomplete.
+  const runSearch = async () => {
+    const q = query.trim()
+    if (q.length < 2 || search.status === 'searching') return
+    setSearch({ status: 'searching', results: [], error: null })
+    try {
+      const res = await searchPlaces(q)
+      setSearch({ status: 'done', results: res.data.results, error: null })
+    } catch (err) {
+      setSearch({ status: 'error', results: [], error: err.response?.data?.error || "Couldn't search for places. Please try again." })
+    }
+  }
+
+  const pickPlace = (result) => {
+    const picked = placeFromSearch(result)
+    lookupRef.current++
+    placeRef.current = picked
+    setPlace(picked)
+    setPlaceLookup('idle')
+    setEditingPlace(false)
+    setSearch({ status: 'idle', results: [], error: null })
+    setQuery('')
+    // Picking a place sets the country too.
+    if (picked.countryCode) setForm((prev) => ({ ...prev, countryCode: picked.countryCode }))
+  }
+
+  const removePlace = () => {
+    placeRemovedRef.current = true
+    clearPlace()
+    setEditingPlace(false)
   }
 
   const removeExisting = (index) => {
@@ -101,7 +225,18 @@ export default function MemoryForm({ initialValues, onSubmit, submitLabel, error
         photos = [...photos, ...files.map((f) => uploadedRef.current.get(f).filename)]
       }
       const country = COUNTRY_LIST.find((c) => c.code === form.countryCode)?.name || ''
-      await onSubmit({ ...form, country, photos, tripId: form.tripId || null })
+      // A place lookup still running or failed never blocks saving: the
+      // rounded coordinates are saved, with the city if it's known.
+      await onSubmit({
+        ...form,
+        country,
+        photos,
+        tripId: form.tripId || null,
+        startTime: form.startTime || null,
+        latitude: place ? place.latitude : null,
+        longitude: place ? place.longitude : null,
+        city: place ? place.city : null
+      })
     } finally {
       setSubmitting(false)
     }
@@ -163,7 +298,87 @@ export default function MemoryForm({ initialValues, onSubmit, submitLabel, error
             onChange={handleChange}
           />
         </div>
+        <div className="field">
+          <label htmlFor="startTime">Start Time <span className="photo-count">(optional, orders same-day memories)</span></label>
+          <input
+            id="startTime"
+            name="startTime"
+            type="time"
+            value={form.startTime}
+            onChange={handleChange}
+          />
+        </div>
       </div>
+
+      <section className="field memory-place" aria-labelledby="place-label">
+        <span id="place-label" className="memory-place-label">Place</span>
+        {place && !editingPlace ? (
+          <div className="memory-place-current">
+            <p className="memory-place-name">
+              {place.countryCode && <span aria-hidden="true">{getFlagEmoji(place.countryCode)} </span>}
+              {[place.city, place.country].filter(Boolean).join(', ') ||
+                formatCoords({ lat: place.latitude, lon: place.longitude })}
+              {placeLookup === 'looking' && <span className="memory-place-note"> · Finding place…</span>}
+              {placeLookup === 'failed' && <span className="memory-place-note"> · Couldn't find the name, but the location will still be saved</span>}
+            </p>
+            {place.countryCode && form.countryCode && place.countryCode !== form.countryCode && (
+              <p className="memory-place-mismatch">
+                This place is in {place.country}, but the memory's country is {getCountryName(form.countryCode)}.
+              </p>
+            )}
+            <div className="memory-place-actions">
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditingPlace(true)}>Change</button>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={removePlace}>Remove</button>
+            </div>
+          </div>
+        ) : (
+          <div className="memory-place-search">
+            <p className="memory-place-hint">
+              {place ? 'Search for a different place.' : 'Add a place so this memory shows on maps. Photos with location data fill this in for you.'}
+            </p>
+            <div className="memory-place-search-row">
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault() // search, don't submit the form
+                    runSearch()
+                  }
+                }}
+                placeholder="e.g. Sintra, Portugal"
+                aria-label="Search for a place"
+              />
+              <button type="button" className="btn btn-secondary" onClick={runSearch} disabled={query.trim().length < 2 || search.status === 'searching'}>
+                {search.status === 'searching' ? 'Searching…' : 'Search'}
+              </button>
+              {place && (
+                <button type="button" className="btn btn-secondary" onClick={() => { setEditingPlace(false); setSearch({ status: 'idle', results: [], error: null }) }}>
+                  Cancel
+                </button>
+              )}
+            </div>
+            {search.status === 'error' && <p className="error-text">{search.error}</p>}
+            {search.status === 'done' && search.results.length === 0 && (
+              <p className="memory-place-hint">No places found. Try adding the country, e.g. "Sintra, Portugal".</p>
+            )}
+            {search.results.length > 0 && (
+              <ul className="memory-place-results">
+                {search.results.map((r, i) => (
+                  <li key={`${r.lat},${r.lon},${i}`}>
+                    <button type="button" onClick={() => pickPlace(r)}>{searchResultLabel(r)}</button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+        <p className="memory-place-credit">
+          Place names ©{' '}
+          <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>
+        </p>
+      </section>
 
       <div className="field">
         <label htmlFor="tripId">Add to Trip</label>

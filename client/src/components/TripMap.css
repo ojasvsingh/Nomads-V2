@@ -166,3 +166,9 @@
     min-height: 280px;
   }
 }
+
+.trip-map-unlocated .trip-map-add-place {
+  color: var(--navy);
+  font-weight: 700;
+  font-size: 0.88rem;
+}

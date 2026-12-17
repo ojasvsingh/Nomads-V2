@@ -68,7 +68,11 @@ export default function EditMemory() {
             description: memory.description || '',
             photos: memory.photos || [],
             isPublic: memory.isPublic,
-            tripId: memory.tripId
+            tripId: memory.tripId,
+            latitude: memory.latitude,
+            longitude: memory.longitude,
+            city: memory.city,
+            startTime: memory.startTime || ''
           }}
           onSubmit={handleSubmit}
           submitLabel="Update Memory"

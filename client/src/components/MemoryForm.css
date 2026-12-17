@@ -129,3 +129,107 @@
 .memory-form-submit {
   width: 100%;
 }
+
+/* ---------- Place ---------- */
+.memory-place-label {
+  font-weight: 700;
+  font-size: 0.9rem;
+  color: var(--ink-light);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.memory-place-current {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--paper);
+}
+
+.memory-place-name {
+  margin: 0;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.memory-place-note {
+  font-weight: 400;
+  color: var(--ink-light);
+  font-size: 0.88rem;
+}
+
+.memory-place-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.memory-place-hint {
+  margin: 0 0 8px;
+  color: var(--ink-light);
+  font-size: 0.9rem;
+}
+
+.memory-place-search-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.memory-place-search-row input {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.memory-place-results {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.memory-place-results li + li {
+  border-top: 1px solid var(--border);
+}
+
+.memory-place-results button {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  border: none;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 0.92rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.memory-place-results button:hover,
+.memory-place-results button:focus-visible {
+  background: var(--paper-dark);
+  outline: none;
+}
+
+.memory-place-credit {
+  margin: 6px 0 0;
+  font-size: 0.75rem;
+  color: var(--ink-light);
+}
+
+.memory-place-credit a {
+  color: var(--ink-light);
+}
+
+.memory-place-mismatch {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--terracotta-dark);
+}

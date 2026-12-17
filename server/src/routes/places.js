@@ -1,6 +1,6 @@
 const router = require('express').Router()
 const authMiddleware = require('../middleware/auth')
-const { reverseMany } = require('../lib/geocoder')
+const { reverseMany, searchPlaces } = require('../lib/geocoder')
 
 const MAX_COORDINATES = 50
 
@@ -33,6 +33,27 @@ router.post('/reverse', async (req, res) => {
     res.json({ results })
   } catch (err) {
     console.error('Place lookup error:', err)
+    res.status(500).json({ error: 'Server error' })
+  }
+})
+
+// POST /api/places/search
+// Body:     { query: "Sintra" }   (2 to 200 characters)
+// Response: { results: [{ name, city, country, countryCode, lat, lon }] }   up to 5,
+//           coordinates rounded to 2 decimals. 502 if the search service failed.
+// Nominatim doesn't allow autocomplete, so clients call this only when the
+// user asks (a Search button or Enter), never while typing.
+router.post('/search', async (req, res) => {
+  const query = typeof req.body?.query === 'string' ? req.body.query.trim() : ''
+  if (query.length < 2 || query.length > 200)
+    return res.status(400).json({ error: 'Type between 2 and 200 characters to search' })
+  try {
+    const results = await searchPlaces(query)
+    if (results === null)
+      return res.status(502).json({ error: "Place search isn't available right now. Please try again." })
+    res.json({ results })
+  } catch (err) {
+    console.error('Place search error:', err)
     res.status(500).json({ error: 'Server error' })
   }
 })

@@ -43,6 +43,10 @@ export default function TripMap({ memories }) {
               <li key={m.id}>
                 <Link to={`/memories/${m.id}`}>{m.title}</Link>
                 {m.visitedAt && <span> · {shortDate(m.visitedAt)}</span>}
+                {' · '}
+                <Link to={`/memories/${m.id}/edit`} className="trip-map-add-place" aria-label={`Add a place to ${m.title}`}>
+                  Add a place
+                </Link>
               </li>
             ))}
           </ul>

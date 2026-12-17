@@ -1,6 +1,7 @@
 const prisma = require('../lib/prisma')
 const { coverToFilename, tripResponse } = require('../lib/photos')
 const { isUploadFilename } = require('../lib/storage')
+const { placeFieldsError, placeData } = require('../lib/memoryPlace')
 
 // isPublic / makeMemoriesPublic are optional, but must be true or false when sent.
 const optionalBoolError = (body, keys) => {
@@ -50,8 +51,6 @@ exports.createTrip = async (req, res) => {
 
 const MAX_IMPORT_MEMORIES = 100
 const MAX_IMPORT_PHOTOS = 100
-const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/
-const round2 = (n) => Math.round(n * 100) / 100 + 0
 const isBlank = (v) => typeof v !== 'string' || !v.trim()
 
 // Checks one imported memory with the same rules as POST /api/memories,
@@ -72,16 +71,8 @@ function memoryImportError(m, i) {
   if (!Array.isArray(m.photos) || !m.photos.every(isUploadFilename))
     return `${label}: photos must be filenames returned by the upload endpoint`
 
-  const hasLat = m.latitude != null
-  const hasLon = m.longitude != null
-  if (hasLat !== hasLon) return `${label}: latitude and longitude go together`
-  if (hasLat && !(Number.isFinite(m.latitude) && Math.abs(m.latitude) <= 90 && Number.isFinite(m.longitude) && Math.abs(m.longitude) <= 180))
-    return `${label}: invalid coordinates`
-  if (m.city != null && (typeof m.city !== 'string' || m.city.length > 200))
-    return `${label}: invalid city`
-  if (m.startTime != null && !(typeof m.startTime === 'string' && TIME_RE.test(m.startTime)))
-    return `${label}: start time must be HH:MM`
-  return null
+  const placeError = placeFieldsError(m)
+  return placeError ? `${label}: ${placeError}` : null
 }
 
 // Creates a trip with all its memories in one transaction: either everything
@@ -138,7 +129,6 @@ exports.importTrip = async (req, res) => {
 
       const created = []
       for (const m of ordered) {
-        const hasPlace = m.latitude != null
         created.push(await tx.memory.create({
           data: {
             title: m.title,
@@ -147,10 +137,7 @@ exports.importTrip = async (req, res) => {
             countryCode: m.countryCode,
             visitedAt: new Date(m.visitedAt),
             visitedAtEnd: m.visitedAtEnd ? new Date(m.visitedAtEnd) : null,
-            startTime: m.startTime || null,
-            latitude: hasPlace ? round2(m.latitude) : null,
-            longitude: hasPlace ? round2(m.longitude) : null,
-            city: m.city || null,
+            ...placeData(m),
             photos: m.photos,
             isPublic: memoriesPublic,
             userId: req.user.id,

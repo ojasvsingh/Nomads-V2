@@ -1,4 +1,4 @@
-// Reverse geocoding through OpenStreetMap's Nominatim, following its usage
+// Reverse geocoding and place search through OpenStreetMap's Nominatim, following its usage
 // policy (https://operations.osmfoundation.org/policies/nominatim/):
 //   - at most one request per second across the whole server
 //   - a User-Agent that identifies the app
@@ -7,6 +7,8 @@
 // server, so exact photo locations are never shared.
 
 const NOMINATIM_URL = 'https://nominatim.openstreetmap.org/reverse'
+const NOMINATIM_SEARCH_URL = 'https://nominatim.openstreetmap.org/search'
+const SEARCH_LIMIT = 5
 const USER_AGENT = 'Nomads/1.0 (travel scrapbook; +https://github.com/ojasvsingh/Nomads-V2)'
 const MIN_INTERVAL_MS = 1050 // a little over 1s, for margin
 const TIMEOUT_MS = 10000
@@ -50,31 +52,39 @@ function throttled(fn) {
 // Identical lookups already waiting in the queue share one request.
 const inFlight = new Map()
 
+// One Nominatim request: our User-Agent, a timeout, and an error for any
+// non-success response. Callers run it through throttled().
+async function fetchNominatim(base, params) {
+  const url = new URL(base)
+  url.search = new URLSearchParams(params)
+  const res = await fetch(url, {
+    headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
+    signal: AbortSignal.timeout(TIMEOUT_MS)
+  })
+  if (!res.ok) throw new Error(`Nominatim responded ${res.status}`)
+  return res.json()
+}
+
+const cityOf = (address) => CITY_FIELDS.map((f) => address?.[f]).find(Boolean) || null
+const countryCodeOf = (address) =>
+  typeof address?.country_code === 'string' && /^[a-z]{2}$/i.test(address.country_code)
+    ? address.country_code.toUpperCase()
+    : null
+
 async function fetchPlace(lat, lon) {
-  const url = new URL(NOMINATIM_URL)
-  url.search = new URLSearchParams({
+  const data = await fetchNominatim(NOMINATIM_URL, {
     format: 'jsonv2',
     lat: lat.toFixed(2),
     lon: lon.toFixed(2),
     zoom: '10',
     'accept-language': 'en'
   })
-  const res = await fetch(url, {
-    headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
-    signal: AbortSignal.timeout(TIMEOUT_MS)
-  })
-  if (!res.ok) throw new Error(`Nominatim responded ${res.status}`)
-  const data = await res.json()
 
   // Somewhere with no address (open sea, etc.): a valid answer, not a failure.
   if (data.error || !data.address) return { city: null, country: null, countryCode: null }
 
   const a = data.address
-  const city = CITY_FIELDS.map((f) => a[f]).find(Boolean) || null
-  const code = typeof a.country_code === 'string' && /^[a-z]{2}$/i.test(a.country_code)
-    ? a.country_code.toUpperCase()
-    : null
-  return { city, country: a.country || null, countryCode: code }
+  return { city: cityOf(a), country: a.country || null, countryCode: countryCodeOf(a) }
 }
 
 // Looks up one already-rounded coordinate. Returns { city, country,
@@ -120,4 +130,57 @@ async function reverseMany(coords) {
   })
 }
 
-module.exports = { reverseMany, round2 }
+// ---- search: text -> up to 5 places ----
+
+// Searches for places by name. Returns [{ name, city, country, countryCode,
+// lat, lon }] (coordinates rounded to 2 decimals; up to 5), [] when nothing
+// matches, or null if the search failed. Same queue, User-Agent, timeout and
+// cache as reverse lookups; failures aren't cached.
+async function searchPlaces(query) {
+  const q = query.trim().replace(/\s+/g, ' ')
+  const key = `search:${q.toLowerCase()}`
+  const cached = cacheGet(key)
+  if (cached !== undefined) return cached
+  if (inFlight.has(key)) return inFlight.get(key)
+
+  const pending = throttled(() => fetchNominatim(NOMINATIM_SEARCH_URL, {
+    format: 'jsonv2',
+    q,
+    limit: String(SEARCH_LIMIT),
+    addressdetails: '1',
+    'accept-language': 'en'
+  }))
+    .then((rows) => {
+      const seen = new Set()
+      const results = []
+      for (const r of Array.isArray(rows) ? rows : []) {
+        const lat = Number(r.lat)
+        const lon = Number(r.lon)
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue
+        const place = {
+          name: r.name || String(r.display_name || '').split(',')[0].trim() || null,
+          city: cityOf(r.address),
+          country: r.address?.country || null,
+          countryCode: countryCodeOf(r.address),
+          lat: round2(lat),
+          lon: round2(lon)
+        }
+        const dedupe = `${place.name}|${keyFor(place.lat, place.lon)}`
+        if (seen.has(dedupe)) continue
+        seen.add(dedupe)
+        results.push(place)
+        if (results.length === SEARCH_LIMIT) break
+      }
+      cacheSet(key, results)
+      return results
+    })
+    .catch((err) => {
+      console.warn(`Place search failed: ${err.message}`)
+      return null
+    })
+    .finally(() => inFlight.delete(key))
+  inFlight.set(key, pending)
+  return pending
+}
+
+module.exports = { reverseMany, searchPlaces, round2 }

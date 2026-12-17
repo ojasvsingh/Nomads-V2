@@ -1,5 +1,6 @@
 const prisma = require('../lib/prisma')
 const { photosToFilenames, memoryResponse } = require('../lib/photos')
+const { placeFieldsError, placeData } = require('../lib/memoryPlace')
 
 //creates a new memory with country title and date, saves it to db with user id from the middleware auth
 exports.createMemory = async (req, res) => {
@@ -12,6 +13,10 @@ exports.createMemory = async (req, res) => {
 
   if (visitedAtEnd && new Date(visitedAtEnd) < new Date(visitedAt))
     return res.status(400).json({ error: 'End date cannot be before start date' })
+
+  // latitude, longitude, city, startTime: optional, same rules as trip import
+  const placeError = placeFieldsError(req.body)
+  if (placeError) return res.status(400).json({ error: placeError })
 
   let photoNames
   try {
@@ -35,6 +40,7 @@ exports.createMemory = async (req, res) => {
         countryCode,
         visitedAt: new Date(visitedAt),
         visitedAtEnd: visitedAtEnd ? new Date(visitedAtEnd) : null,
+        ...placeData(req.body),
         photos: photoNames,
         isPublic: isPublic || false,
         userId: req.user.id,
@@ -108,6 +114,10 @@ exports.updateMemory = async (req, res) => {
     return res.status(err.status || 400).json({ error: err.message })
   }
 
+  // Only the place/time fields that were sent change; null clears them.
+  const placeError = placeFieldsError(req.body)
+  if (placeError) return res.status(400).json({ error: placeError })
+
   try {
     const memory = await prisma.memory.findUnique({
       where: { id: parseInt(req.params.id) }
@@ -141,6 +151,7 @@ exports.updateMemory = async (req, res) => {
           ? (visitedAtEnd ? new Date(visitedAtEnd) : null)
           : undefined,
         photos: photoNames,
+        ...placeData(req.body, { partial: true }),
         isPublic,
         tripId: Object.prototype.hasOwnProperty.call(req.body, 'tripId')
           ? (tripId ? parseInt(tripId) : null)

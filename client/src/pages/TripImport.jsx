@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { useBlocker, useNavigate } from 'react-router-dom'
-import exifr from 'exifr'
-import { groupPhotos, pickTakenAt, pickLocation, formatCoords, roundCoords } from '../utils/photoGrouping'
+import { groupPhotos, formatCoords, roundCoords } from '../utils/photoGrouping'
+import { readPhotoMetadata } from '../utils/photoMetadata'
 import {
   createDraft, applyPlaces, updateTrip, updateMemory, deleteMemory, movePhoto, removePhoto,
   findIssues, photosInTrip, buildImportPayload, NEW_MEMORY, UNSORTED
@@ -22,22 +22,6 @@ const READ_CONCURRENCY = 4
 // so small batches let names appear as they arrive.
 const PLACE_BATCH = 10
 const LEAVE_WARNING = 'Leave this page? Your trip draft will be lost.'
-
-// Raw values only: dates stay as the camera wrote them, with no time zone
-// conversion. Only the blocks that hold capture dates and GPS are read.
-const EXIF_OPTIONS = {
-  reviveValues: false,
-  tiff: true,
-  exif: true,
-  gps: true,
-  ifd1: false,
-  interop: false,
-  xmp: false,
-  icc: false,
-  iptc: false,
-  jfif: false,
-  ihdr: false
-}
 
 // Some browsers report HEIC files with an empty type, so fall back to the extension.
 const IMAGE_EXT = /\.(jpe?g|png|gif|webp|heic|heif|avif|tiff?|bmp|dng)$/i
@@ -155,12 +139,7 @@ export default function TripImport() {
       while (next < files.length) {
         const i = next++
         const file = files[i]
-        let exif = null
-        try {
-          exif = await exifr.parse(file, EXIF_OPTIONS)
-        } catch {
-          // Unsupported format or no metadata: the photo just has no date/GPS.
-        }
+        const { takenAt, location } = await readPhotoMetadata(file)
         if (run !== runRef.current) return
         const url = URL.createObjectURL(file)
         urlsRef.current.push(url)
@@ -171,8 +150,8 @@ export default function TripImport() {
           file,
           name: file.name,
           url,
-          takenAt: pickTakenAt(exif),
-          location: pickLocation(exif)
+          takenAt,
+          location
         }
         done++
         setProgress({ done, total: files.length })
