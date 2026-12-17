@@ -41,7 +41,8 @@ A full-stack travel scrapbook app where users log memories from trips, track cou
 | PostgreSQL        | Relational database       |
 | JSON Web Tokens   | Stateless auth            |
 | bcryptjs          | Password hashing          |
-| Multer            | Photo file uploads        |
+| AWS S3            | Private photo storage; browsers upload straight to S3 with short-lived permissions |
+| OpenStreetMap Nominatim | Place names and place search |
 
 ### AI
 
@@ -86,9 +87,10 @@ Four Prisma models backed by PostgreSQL:
 
 ### Prerequisites
 
-- Node.js 18+
+- Node.js 20+ (22 recommended; the AWS SDK will require it from 2027)
 - PostgreSQL database
 - Anthropic API key
+- A private S3 bucket, with CORS allowing `POST` from your site's address
 
 ### Installation
 
@@ -100,21 +102,22 @@ cd ../server && npm install
 
 ### Environment Variables
 
-Create `server/.env`:
+Copy `server/.env.example` to `server/.env` and fill it in. Every setting is listed there with a short explanation.
 
-```env
-DATABASE_URL=postgresql://user:password@localhost:5432/nomads
-JWT_SECRET=your_jwt_secret
-ANTHROPIC_API_KEY=your_anthropic_api_key
-PORT=5000
-```
+- **Required:** `DATABASE_URL`, `JWT_SECRET`, `ANTHROPIC_API_KEY`, plus the S3 settings `AWS_REGION`, `S3_BUCKET`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`. The server stops at startup with a clear message if one is missing.
+- `PORT` defaults to `5001`. (5000 is taken by AirPlay on macOS.)
+- `CLIENT_ORIGIN` lists the website addresses allowed to call the API, comma separated. Default `http://localhost:5173`.
+- `TRUST_PROXY`: set only behind a proxy or load balancer. Otherwise `X-Forwarded-For` is ignored.
+- `LIMIT_*`: optional overrides for the usage limits below.
 
 ### Database Setup
 
 ```bash
 cd server
-npx prisma migrate dev
+npx prisma migrate deploy   # applies any new migrations; never resets data
 ```
+
+For a brand-new local database you can use `npx prisma migrate dev` instead. Avoid it on a database with data you care about: it can offer to reset the database.
 
 ### Running Locally
 
@@ -126,4 +129,23 @@ cd server && npm run dev
 cd client && npm run dev
 ```
 
-The client runs at `http://localhost:5173` and the server at `http://localhost:5000`.
+The client runs at `http://localhost:5173` and the server at `http://localhost:5001`.
+
+### Usage Limits
+
+Counted in Postgres (the `UsageCounter` table), so they hold across server instances. Each limit counts in fixed time windows: a UTC day, an hour, or 15 minutes. Going over returns `429` with a friendly message and a `Retry-After` header. IPs and emails are stored only as keyed hashes.
+
+| What | Default | Setting |
+| --- | --- | --- |
+| Explore trip plans | 10 a day per user, 50 a day for the app | `LIMIT_EXPLORE_PER_USER_PER_DAY`, `LIMIT_EXPLORE_TOTAL_PER_DAY` |
+| Failed sign-ins | 10 per 15 min per email + IP, 50 per 15 min per IP | `LIMIT_FAILED_LOGINS_PER_EMAIL_IP_PER_15_MIN`, `LIMIT_FAILED_LOGINS_PER_IP_PER_15_MIN` |
+| New accounts | 5 an hour per IP, 50 a day for the app | `LIMIT_SIGNUPS_PER_IP_PER_HOUR`, `LIMIT_SIGNUPS_TOTAL_PER_DAY` |
+| Photo upload permissions | 200 photos a day per user | `LIMIT_PHOTO_UPLOADS_PER_USER_PER_DAY` |
+| Place lookups and searches | 300 a day per user | `LIMIT_PLACE_LOOKUPS_PER_USER_PER_DAY` |
+
+### Going Live
+
+- Apply migrations with `npx prisma migrate deploy`.
+- Set `CLIENT_ORIGIN` to your site's address, and add the same address to the S3 bucket's CORS rules.
+- Behind API Gateway, CloudFront or a load balancer, set `TRUST_PROXY`. Without it, every visitor appears to come from the proxy's IP.
+- `server/src/app.js` builds the Express app without starting a server, so a Lambda handler can wrap it. `server/src/index.js` only starts it locally.

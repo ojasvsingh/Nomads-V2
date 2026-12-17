@@ -46,6 +46,7 @@ export default function TripImport() {
 
   // Place lookups by placeKey: { status: 'loading' | 'done' | 'failed', place }
   const [places, setPlaces] = useState({})
+  const [placeNotice, setPlaceNotice] = useState(null) // e.g. the daily place-lookup limit
   const placesRef = useRef({})
   const placeRunRef = useRef(0)
   const requestedRef = useRef(new Set())
@@ -105,6 +106,7 @@ export default function TripImport() {
   }, [])
 
   const clearPlaces = () => {
+    setPlaceNotice(null)
     placeRunRef.current++
     requestedRef.current = new Set()
     placesRef.current = {}
@@ -275,8 +277,10 @@ export default function TripImport() {
       let results
       try {
         results = (await reversePlaces(coords)).data.results
-      } catch {
+      } catch (err) {
         results = batch.map(() => null)
+        // Show the server's reason (e.g. the daily limit); places stay retryable.
+        if (err.response?.data?.error && run === placeRunRef.current) setPlaceNotice(err.response.data.error)
       }
       if (run !== placeRunRef.current) return
       setPlaces((prev) => {
@@ -367,6 +371,7 @@ export default function TripImport() {
       )}
 
       {notice && <p className="trip-import-notice">{notice}</p>}
+      {placeNotice && <p className="trip-import-notice" role="status">{placeNotice}</p>}
 
       {reading && (
         <div className="card trip-import-progress" role="status">

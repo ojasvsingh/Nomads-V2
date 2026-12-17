@@ -143,3 +143,16 @@
   border-top: 1px solid var(--border);
   margin: 20px 0;
 }
+
+.explore-count {
+  margin: 4px 0 0;
+  text-align: right;
+  font-size: 0.8rem;
+  color: var(--ink-light);
+  font-variant-numeric: tabular-nums;
+}
+
+.explore-count.is-full {
+  color: var(--terracotta-dark);
+  font-weight: 700;
+}

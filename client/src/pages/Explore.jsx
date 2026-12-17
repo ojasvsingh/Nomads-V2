@@ -4,6 +4,8 @@ import remarkGfm from 'remark-gfm'
 import { askExplore, getExploreHistory } from '../api/explore'
 import './Explore.css'
 
+const MESSAGE_MAX = 1000 // the server's limit
+
 export default function Explore() {
   const [message, setMessage] = useState('')
   const [loading, setLoading] = useState(false)
@@ -35,8 +37,9 @@ export default function Explore() {
       setHistory(prev => [newSession, ...prev])
       setExpandedId(newSession.id)
       setMessage('')
-    } catch {
-      setError('Something went wrong. Please try again.')
+    } catch (err) {
+      // e.g. the daily limit (429) or a message that's too long (400)
+      setError(err.response?.data?.error || 'Something went wrong. Please try again.')
     } finally {
       setLoading(false)
     }
@@ -64,8 +67,13 @@ export default function Explore() {
             onChange={(e) => setMessage(e.target.value)}
             placeholder="e.g. 10-day beach trip in Southeast Asia under $2000, or cozy rainy cities in Europe..."
             rows={4}
+            maxLength={MESSAGE_MAX}
+            aria-describedby="explore-count"
             disabled={loading}
           />
+          <p id="explore-count" className={`explore-count${message.length >= MESSAGE_MAX ? ' is-full' : ''}`}>
+            {message.length} / {MESSAGE_MAX}
+          </p>
         </div>
         <button
           type="submit"

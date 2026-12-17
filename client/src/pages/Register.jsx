@@ -73,8 +73,13 @@ export default function Register() {
               placeholder="••••••••"
               value={form.password}
               onChange={handleChange}
+              minLength={8}
+              maxLength={72}
+              autoComplete="new-password"
+              aria-describedby="password-rule"
               required
             />
+            <p id="password-rule" className="auth-hint">8 to 72 characters.</p>
           </div>
           <button type="submit" className="btn btn-primary auth-submit" disabled={loading}>
             {loading ? 'Creating account…' : 'Create Account'}

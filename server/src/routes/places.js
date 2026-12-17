@@ -1,6 +1,17 @@
 const router = require('express').Router()
 const authMiddleware = require('../middleware/auth')
 const { reverseMany, searchPlaces } = require('../lib/geocoder')
+const { consumeAll, sendTooMany, userKey } = require('../lib/limits')
+
+// Each place counts toward the daily lookup limit (a search counts as one).
+async function placeLimit(req, res, amount) {
+  const limit = await consumeAll([['placesUser', userKey(req.user.id), amount]])
+  if (!limit.ok) {
+    sendTooMany(res, limit.blocked)
+    return false
+  }
+  return true
+}
 
 const MAX_COORDINATES = 50
 
@@ -28,6 +39,8 @@ router.post('/reverse', async (req, res) => {
       return res.status(400).json({ error: `coordinates[${i}] must be { lat: -90..90, lon: -180..180 }` })
   }
 
+  if (!(await placeLimit(req, res, coords.length))) return
+
   try {
     const results = await reverseMany(coords)
     res.json({ results })
@@ -47,6 +60,8 @@ router.post('/search', async (req, res) => {
   const query = typeof req.body?.query === 'string' ? req.body.query.trim() : ''
   if (query.length < 2 || query.length > 200)
     return res.status(400).json({ error: 'Type between 2 and 200 characters to search' })
+  if (!(await placeLimit(req, res, 1))) return
+
   try {
     const results = await searchPlaces(query)
     if (results === null)

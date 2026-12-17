@@ -1,11 +1,22 @@
 const Anthropic = require('@anthropic-ai/sdk')
 const prisma = require('../lib/prisma')
+const { consumeAll, refundAll, sendTooMany, userKey, ALL } = require('../lib/limits')
+
+const MESSAGE_MAX = 1000
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
 
 exports.explore = async (req, res) => {
-  const { message } = req.body
-  if (!message) return res.status(400).json({ error: 'Message is required' })
+  const raw = req.body?.message
+  if (typeof raw !== 'string' || !raw.trim()) return res.status(400).json({ error: 'Please describe the trip you have in mind' })
+  const message = raw.trim()
+  if (message.length > MESSAGE_MAX)
+    return res.status(400).json({ error: `Please keep your message to ${MESSAGE_MAX} characters (it's ${message.length})` })
+
+  // Checked (and counted) before Anthropic is called; given back if the
+  // plan couldn't be made, so a failure doesn't use up a turn.
+  const limit = await consumeAll([['exploreUser', userKey(req.user.id)], ['exploreGlobal', ALL]])
+  if (!limit.ok) return sendTooMany(res, limit.blocked)
 
   try {
     const visited = await prisma.visitedCountry.findMany({
@@ -33,8 +44,9 @@ Give a clear, structured trip plan: suggested countries/cities, rough duration, 
 
     res.json({ reply })
   } catch (err) {
-    console.error(err)
-    res.status(500).json({ error: 'Server error' })
+    console.error('Explore error:', err)
+    await refundAll(limit.results).catch(() => {})
+    res.status(502).json({ error: "Explore couldn't plan this trip right now. Please try again in a moment." })
   }
 }
 

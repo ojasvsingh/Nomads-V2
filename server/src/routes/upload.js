@@ -1,6 +1,7 @@
 const router = require('express').Router()
 const authMiddleware = require('../middleware/auth')
 const storage = require('../lib/storage')
+const { consumeAll, refundAll, sendTooMany, userKey } = require('../lib/limits')
 
 const MAX_PER_REQUEST = 10
 
@@ -19,11 +20,16 @@ router.post('/', authMiddleware, async (req, res) => {
   if (!Number.isInteger(count) || count < 1 || count > MAX_PER_REQUEST)
     return res.status(400).json({ error: `count must be a whole number from 1 to ${MAX_PER_REQUEST}` })
 
+  // Each photo counts toward the daily upload limit.
+  const limit = await consumeAll([['uploadUser', userKey(req.user.id), count]])
+  if (!limit.ok) return sendTooMany(res, limit.blocked)
+
   try {
     const uploads = await Promise.all(Array.from({ length: count }, () => storage.createUploadPermission()))
     res.json({ uploads })
   } catch (err) {
     console.error('Upload permission error:', err)
+    await refundAll(limit.results).catch(() => {})
     res.status(500).json({ error: "Couldn't prepare the photo upload. Please try again." })
   }
 })

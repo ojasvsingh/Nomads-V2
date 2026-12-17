@@ -82,3 +82,15 @@ model VisitedCountry {
 
   @@unique([userId, countryCode])
 }
+// Usage limits (see src/lib/limits.js). One row per key per fixed time
+// window, counted with a single atomic insert-or-increment. Keys never hold
+// raw IPs or emails, only keyed hashes. Expired rows are cleaned up now and then.
+model UsageCounter {
+  key         String
+  windowStart DateTime
+  count       Int      @default(0)
+  expiresAt   DateTime
+
+  @@id([key, windowStart])
+  @@index([expiresAt])
+}

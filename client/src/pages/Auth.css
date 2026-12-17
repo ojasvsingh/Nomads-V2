@@ -47,3 +47,9 @@
   font-weight: 700;
   color: var(--terracotta-dark);
 }
+
+.auth-hint {
+  margin: 4px 0 0;
+  font-size: 0.82rem;
+  color: var(--ink-light);
+}
