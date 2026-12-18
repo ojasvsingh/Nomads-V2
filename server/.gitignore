@@ -6,3 +6,7 @@ node_modules
 
 # Local photos from before the move to S3 (now copied by scripts/upload-photos-to-s3.js)
 public/uploads/
+
+# AWS Lambda build output (npm run build:lambda)
+lambda.zip
+.lambda-build/

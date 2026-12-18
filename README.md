@@ -104,7 +104,7 @@ cd ../server && npm install
 
 Copy `server/.env.example` to `server/.env` and fill it in. Every setting is listed there with a short explanation.
 
-- **Required:** `DATABASE_URL`, `JWT_SECRET`, `ANTHROPIC_API_KEY`, plus the S3 settings `AWS_REGION`, `S3_BUCKET`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`. The server stops at startup with a clear message if one is missing.
+- **Required:** `DATABASE_URL`, `JWT_SECRET`, `ANTHROPIC_API_KEY`, `AWS_REGION` and `S3_BUCKET`. The server stops at startup with a clear message if one is missing. Locally, also set `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` for S3; on AWS Lambda the function's role is used instead.
 - `PORT` defaults to `5001`. (5000 is taken by AirPlay on macOS.)
 - `CLIENT_ORIGIN` lists the website addresses allowed to call the API, comma separated. Default `http://localhost:5173`.
 - `TRUST_PROXY`: set only behind a proxy or load balancer. Otherwise `X-Forwarded-For` is ignored.
@@ -148,4 +148,4 @@ Counted in Postgres (the `UsageCounter` table), so they hold across server insta
 - Apply migrations with `npx prisma migrate deploy`.
 - Set `CLIENT_ORIGIN` to your site's address, and add the same address to the S3 bucket's CORS rules.
 - Behind API Gateway, CloudFront or a load balancer, set `TRUST_PROXY`. Without it, every visitor appears to come from the proxy's IP.
-- `server/src/app.js` builds the Express app without starting a server, so a Lambda handler can wrap it. `server/src/index.js` only starts it locally.
+- **AWS Lambda:** `npm run build:lambda` (in `server/`) builds `server/lambda.zip`. See [docs/DEPLOY-LAMBDA.md](docs/DEPLOY-LAMBDA.md) for the exact console settings: runtime, layer, environment variables and function URL.

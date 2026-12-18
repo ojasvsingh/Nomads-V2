@@ -10,7 +10,9 @@ const { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand } = requ
 const { getSignedUrl } = require('@aws-sdk/s3-request-presigner')
 const { createPresignedPost } = require('@aws-sdk/s3-presigned-post')
 
-const REQUIRED_ENV = ['AWS_REGION', 'S3_BUCKET', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY']
+// Access keys are not required: on AWS Lambda the SDK uses the function's
+// role, and locally it reads AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY.
+const REQUIRED_ENV = ['AWS_REGION', 'S3_BUCKET']
 const missing = REQUIRED_ENV.filter((name) => !process.env[name])
 if (missing.length) {
   throw new Error(
@@ -30,7 +32,8 @@ const UPLOAD_CONTENT_TYPE = 'image/jpeg'
 // Links from before the move to S3 looked like http://host/uploads/<filename>.
 const LEGACY_PREFIX = '/uploads/'
 
-// Credentials are read from AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY.
+// Credentials come from the AWS SDK's default chain: the Lambda function's
+// role in production, or AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY locally.
 const s3 = new S3Client({ region: REGION })
 
 // Permission for the browser to upload one photo straight to S3, under a new
