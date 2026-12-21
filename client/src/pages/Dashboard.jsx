@@ -4,7 +4,9 @@ import useAuthStore from '../store/authStore'
 import { getMe } from '../api/auth'
 import { getMemories } from '../api/memories'
 import { getVisitedCountries } from '../api/map'
+import { getTrips } from '../api/trips'
 import MemoryCard from '../components/MemoryCard'
+import TripCard from '../components/TripCard'
 import { formatDate } from '../utils/dates'
 import './Dashboard.css'
 
@@ -13,6 +15,7 @@ export default function Dashboard() {
   const token = useAuthStore((state) => state.token)
   const setAuth = useAuthStore((state) => state.setAuth)
   const [memories, setMemories] = useState([])
+  const [trips, setTrips] = useState([])
   const [countriesVisited, setCountriesVisited] = useState(0)
   const [loading, setLoading] = useState(true)
 
@@ -26,9 +29,10 @@ export default function Dashboard() {
   useEffect(() => {
     const load = async () => {
       try {
-        const [memoriesRes, countriesRes] = await Promise.all([getMemories(), getVisitedCountries()])
+        const [memoriesRes, countriesRes, tripsRes] = await Promise.all([getMemories(), getVisitedCountries(), getTrips()])
         setMemories(memoriesRes.data)
         setCountriesVisited(countriesRes.data.length)
+        setTrips(tripsRes.data) // newest first
       } catch (err) {
         console.error('Failed to load dashboard data', err)
       } finally {
@@ -39,6 +43,7 @@ export default function Dashboard() {
   }, [])
 
   const recentMemories = memories.slice(0, 3)
+  const recentTrips = trips.slice(0, 3)
   const mostRecent = memories[0]
   const displayName = user?.displayName || user?.username || 'traveler'
 
@@ -53,6 +58,10 @@ export default function Dashboard() {
         <div className="card stat-card">
           <span className="stat-value">{memories.length}</span>
           <span className="stat-label">Memories Logged</span>
+        </div>
+        <div className="card stat-card">
+          <span className="stat-value">{trips.length}</span>
+          <span className="stat-label">Trips</span>
         </div>
         <div className="card stat-card">
           <span className="stat-value">{countriesVisited}</span>
@@ -70,10 +79,35 @@ export default function Dashboard() {
 
       <div className="dashboard-actions">
         <Link to="/memories/create" className="btn btn-primary">+ Add Memory</Link>
+        <Link to="/trips/new" className="btn btn-navy">+ Add Trip</Link>
         <Link to="/map" className="btn btn-secondary">View Map</Link>
         <Link to="/memories" className="btn btn-secondary">View All Memories</Link>
         <Link to="/explore" className="btn btn-secondary">✈ Explore Trips</Link>
       </div>
+
+      <section className="dashboard-recent">
+        <div className="dashboard-recent-header">
+          <h2>Recent Trips</h2>
+          {trips.length > 3 && <Link to="/trips">See all trips →</Link>}
+        </div>
+
+        {loading && <p>Loading your trips…</p>}
+
+        {!loading && trips.length === 0 && (
+          <div className="card empty-state">
+            <p>No trips yet. Pick some photos and we'll sort them into a trip for you.</p>
+            <Link to="/trips/import" className="btn btn-primary">Import a trip from photos</Link>
+          </div>
+        )}
+
+        {!loading && recentTrips.length > 0 && (
+          <div className="memory-grid">
+            {recentTrips.map((trip) => (
+              <TripCard key={trip.id} trip={trip} />
+            ))}
+          </div>
+        )}
+      </section>
 
       <section className="dashboard-recent">
         <div className="dashboard-recent-header">

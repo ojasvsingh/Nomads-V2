@@ -2,7 +2,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 32px;
+  padding: 8px 32px;
   background: var(--paper);
   border-bottom: 2px solid var(--border-strong);
   box-shadow: var(--shadow-sm);
@@ -18,10 +18,9 @@
 }
 
 .navbar-brand-logo {
-  height: 40px;
+  height: 48px;
   width: auto;
   object-fit: contain;
-  border-radius: 6px;
   display: block;
 }
 
@@ -107,11 +106,17 @@
     flex-direction: column;
     align-items: flex-start;
     gap: 12px;
-    padding: 14px 20px;
+    padding: 10px 20px;
   }
 
   .navbar-links {
     flex-wrap: wrap;
     gap: 14px;
+  }
+}
+
+@media (max-width: 599px) {
+  .navbar-brand-logo {
+    height: 36px;
   }
 }

@@ -12,6 +12,7 @@
   --border: #e0d2bc;
   --border-strong: #cdb999;
   --navy: #2b3a4a;
+  --navy-dark: #1f2b38;
 
   --shadow-sm: 0 2px 6px rgba(74, 52, 40, 0.1);
   --shadow-md: 0 6px 16px rgba(74, 52, 40, 0.14);
@@ -165,6 +166,17 @@ input, select, textarea, button {
 
 .btn-primary:hover {
   background: var(--amber-dark);
+  box-shadow: var(--shadow-md);
+}
+
+.btn-navy {
+  background: var(--navy);
+  color: var(--paper);
+  box-shadow: var(--shadow-sm);
+}
+
+.btn-navy:hover {
+  background: var(--navy-dark);
   box-shadow: var(--shadow-md);
 }
 
