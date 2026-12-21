@@ -142,6 +142,7 @@ Counted in Postgres (the `UsageCounter` table), so they hold across server insta
 | New accounts | 5 an hour per IP, 50 a day for the app | `LIMIT_SIGNUPS_PER_IP_PER_HOUR`, `LIMIT_SIGNUPS_TOTAL_PER_DAY` |
 | Photo upload permissions | 200 photos a day per user | `LIMIT_PHOTO_UPLOADS_PER_USER_PER_DAY` |
 | Place lookups and searches | 300 a day per user | `LIMIT_PLACE_LOOKUPS_PER_USER_PER_DAY` |
+| Opening shared trip links | 300 an hour per IP | `LIMIT_SHARED_TRIP_VIEWS_PER_IP_PER_HOUR` |
 
 ### Going Live
 

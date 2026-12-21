@@ -97,6 +97,7 @@ Then:
 | `LIMIT_SIGNUPS_TOTAL_PER_DAY` | `50` | no |
 | `LIMIT_PHOTO_UPLOADS_PER_USER_PER_DAY` | `200` | no |
 | `LIMIT_PLACE_LOOKUPS_PER_USER_PER_DAY` | `300` | no |
+| `LIMIT_SHARED_TRIP_VIEWS_PER_IP_PER_HOUR` | `300` | no |
 
 **Don't set:** `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` or `AWS_REGION`, for the reasons above.
 

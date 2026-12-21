@@ -12,6 +12,7 @@ const optionalBoolError = (body, keys) => {
 // Memories in a trip: by date, then start time, then creation order.
 // (Postgres puts a missing startTime after any set one on the same day.)
 const TRIP_MEMORY_ORDER = [{ visitedAt: 'asc' }, { startTime: 'asc' }, { id: 'asc' }]
+exports.TRIP_MEMORY_ORDER = TRIP_MEMORY_ORDER
 
 //creates a new trip with name, countries and date range, saves it to db with user id from the middleware auth
 exports.createTrip = async (req, res) => {

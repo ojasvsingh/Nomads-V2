@@ -10,6 +10,7 @@ const mapRoutes = require('./routes/map')
 const exploreRoutes = require('./routes/explore')
 const uploadRoutes = require('./routes/upload')
 const placesRoutes = require('./routes/places')
+const shareRoutes = require('./routes/share')
 
 const app = express()
 if (config.TRUST_PROXY !== null) app.set('trust proxy', config.TRUST_PROXY)
@@ -25,6 +26,7 @@ app.use('/api/map', mapRoutes)
 app.use('/api/explore', exploreRoutes)
 app.use('/api/upload', uploadRoutes)
 app.use('/api/places', placesRoutes)
+app.use('/api/share', shareRoutes) // public: no login
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }))
 

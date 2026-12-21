@@ -34,6 +34,8 @@ model Trip {
   endDate      DateTime
   coverPhoto   String?
   isPublic     Boolean  @default(false)
+  shareToken   String?  @unique // public link /share/<token>; null = not shared
+  sharedAt     DateTime?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
   userId       Int

@@ -17,14 +17,16 @@ const dateRange = (stop) => {
 }
 
 // memories: the trip's memories in their existing order.
-export default function TripMap({ memories }) {
+// linkMemories: false on pages for other people (the shared trip page), where
+// the owner's memory and edit pages can't be opened.
+export default function TripMap({ memories, linkMemories = true }) {
   const route = useMemo(() => buildRoute(memories), [memories])
   const hasMap = route.stops.length > 0
 
   return (
     <div className="trip-map">
       {hasMap ? (
-        <MapView route={route} />
+        <MapView route={route} linkMemories={linkMemories} />
       ) : (
         <div className="trip-map-empty">
           <p className="trip-map-empty-title">No places to show yet</p>
@@ -41,12 +43,16 @@ export default function TripMap({ memories }) {
           <ul>
             {route.unlocated.map((m) => (
               <li key={m.id}>
-                <Link to={`/memories/${m.id}`}>{m.title}</Link>
+                {linkMemories ? <Link to={`/memories/${m.id}`}>{m.title}</Link> : <span>{m.title}</span>}
                 {m.visitedAt && <span> · {shortDate(m.visitedAt)}</span>}
-                {' · '}
-                <Link to={`/memories/${m.id}/edit`} className="trip-map-add-place" aria-label={`Add a place to ${m.title}`}>
-                  Add a place
-                </Link>
+                {linkMemories && (
+                  <>
+                    {' · '}
+                    <Link to={`/memories/${m.id}/edit`} className="trip-map-add-place" aria-label={`Add a place to ${m.title}`}>
+                      Add a place
+                    </Link>
+                  </>
+                )}
               </li>
             ))}
           </ul>
@@ -56,7 +62,7 @@ export default function TripMap({ memories }) {
   )
 }
 
-function MapView({ route }) {
+function MapView({ route, linkMemories }) {
   const containerRef = useRef(null)
   const navigate = useNavigate()
   const navigateRef = useRef(navigate)
@@ -126,7 +132,7 @@ function MapView({ route }) {
         el.setAttribute('aria-label', `Stop ${pin.numbers.join(' and ')}: ${pin.stops[0].label}`)
 
         const popup = new maplibregl.Popup({ offset: 18, maxWidth: '260px', focusAfterOpen: true })
-          .setDOMContent(popupContent(pin, (to) => navigateRef.current(to)))
+          .setDOMContent(popupContent(pin, linkMemories ? (to) => navigateRef.current(to) : null))
         markers.push(new maplibregl.Marker({ element: el, anchor: 'center' })
           .setLngLat([pin.lon, pin.lat])
           .setPopup(popup)
@@ -171,6 +177,11 @@ function popupContent(pin, go) {
     const list = document.createElement('ul')
     for (const m of stop.memories) {
       const li = document.createElement('li')
+      if (!go) {
+        li.textContent = m.title // no link: e.g. on a shared trip page
+        list.appendChild(li)
+        continue
+      }
       const a = document.createElement('a')
       a.href = `/memories/${m.id}`
       a.textContent = m.title

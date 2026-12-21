@@ -14,6 +14,7 @@ import CreateTrip from './pages/CreateTrip'
 import TripImport from './pages/TripImport'
 import Map from './pages/Map'
 import Explore from './pages/Explore'
+import SharedTrip from './pages/SharedTrip'
 
 // Shared layout: the navbar above whichever page the route renders.
 function Layout() {
@@ -32,6 +33,8 @@ const router = createBrowserRouter(createRoutesFromElements(
   <Route element={<Layout />}>
     <Route path="/" element={<Navigate to="/dashboard" />} />
     <Route path="/login" element={<Login />} />
+    {/* Public: shared trip links work logged in or out */}
+    <Route path="/share/:token" element={<SharedTrip />} />
     <Route path="/register" element={<Register />} />
     <Route path="/dashboard" element={
       <ProtectedRoute>

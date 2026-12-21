@@ -140,3 +140,10 @@
     flex-wrap: wrap;
   }
 }
+
+.trip-detail-shared {
+  margin-top: 10px;
+  margin-left: 6px;
+  color: var(--navy);
+  border-color: var(--navy);
+}

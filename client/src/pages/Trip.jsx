@@ -10,6 +10,7 @@ import ChoiceDialog from '../components/ChoiceDialog'
 // Small; it fetches the map library itself only when the Map tab is opened.
 import TripMap from '../components/TripMap'
 import TripReplay from '../components/TripReplay'
+import ShareTripDialog from '../components/ShareTripDialog'
 import { buildRoute } from '../utils/tripRoute'
 import './Trip.css'
 
@@ -30,6 +31,7 @@ export default function Trip() {
   // Asking whether to make the trip's private memories public too.
   const [askPublic, setAskPublic] = useState(false)
   const [replayOpen, setReplayOpen] = useState(false)
+  const [shareOpen, setShareOpen] = useState(false)
 
   const fetchTrip = async () => {
     try {
@@ -171,11 +173,13 @@ export default function Trip() {
                 {formatDate(trip.startDate)} – {formatDate(trip.endDate)}
               </p>
               {!trip.isPublic && <span className="private-badge trip-detail-private">Private</span>}
+              {trip.isPublic && trip.shareToken && <span className="private-badge trip-detail-shared">Link on</span>}
             </div>
             <div className="trip-detail-actions">
               {canReplay && (
                 <button className="btn btn-primary" onClick={() => setReplayOpen(true)}>▶ Play Trip</button>
               )}
+              <button className="btn btn-navy" onClick={() => setShareOpen(true)}>Share</button>
               <button className="btn btn-secondary" onClick={startEditing}>Edit</button>
               <button className="btn btn-danger" onClick={handleDelete}>Delete</button>
             </div>
@@ -291,6 +295,7 @@ export default function Trip() {
       </div>
 
       {replayOpen && <TripReplay trip={trip} onClose={() => setReplayOpen(false)} />}
+      {shareOpen && <ShareTripDialog trip={trip} onChanged={fetchTrip} onClose={() => setShareOpen(false)} />}
 
       {askPublic && (
         <ChoiceDialog
