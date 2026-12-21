@@ -35,7 +35,7 @@ The zip contains `src/`, `run.sh`, `package.json`, the production dependencies a
 
 | Setting | Value |
 | --- | --- |
-| Runtime | **Node.js 22.x** |
+| Runtime | **Node.js 24.x** |
 | Architecture | **arm64** |
 | Execution role | the role from step 1 |
 
