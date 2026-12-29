@@ -11,3 +11,63 @@
   color: var(--ink-light);
   margin: 0;
 }
+
+/* ---- sections: happening now, upcoming, past ---- */
+
+.trips-section + .trips-section {
+  margin-top: 44px;
+}
+
+.trips-section-header {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 18px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed var(--border-strong);
+}
+
+.trips-section-header h2 {
+  margin: 0;
+}
+
+.trips-section-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  padding: 2px 9px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-light);
+  background: var(--paper-dark);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  transform: translateY(-3px);
+}
+
+.trips-section-empty {
+  margin: 0;
+  color: var(--ink-light);
+}
+
+.trips-section-empty a {
+  font-weight: 700;
+  color: var(--terracotta-dark);
+  white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+  .trips-section + .trips-section {
+    margin-top: 32px;
+  }
+
+  .trips-section-header {
+    margin-bottom: 14px;
+  }
+
+  .trips-section-header h2 {
+    font-size: 1.45rem;
+  }
+}

@@ -13,7 +13,22 @@ export function localToday(now = new Date()) {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
 }
 
+// Where a trip is relative to today, using calendar dates where the viewer is:
+//   'upcoming'  starts after today
+//   'current'   today is between its start and end date (both included)
+//   'past'      ended before today
+// Trip dates are calendar dates stored as UTC midnight, so only their
+// "YYYY-MM-DD" part is compared.
+export function tripPhase(trip, now = new Date()) {
+  const today = localToday(now)
+  const start = String(trip?.startDate || '').slice(0, 10)
+  const end = String(trip?.endDate || trip?.startDate || '').slice(0, 10)
+  if (start > today) return 'upcoming'
+  if (end >= today) return 'current'
+  return 'past'
+}
+
 // A trip is upcoming until its start date: it starts after today.
 export function isUpcoming(trip, now = new Date()) {
-  return Boolean(trip?.startDate) && String(trip.startDate).slice(0, 10) > localToday(now)
+  return Boolean(trip?.startDate) && tripPhase(trip, now) === 'upcoming'
 }
