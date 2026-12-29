@@ -19,17 +19,15 @@ const SUGGESTIONS = [
 const parseId = (v) => (v && /^\d+$/.test(v) ? Number(v) : null)
 const errorText = (err, fallback) => err?.response?.data?.error || fallback
 
-// "14:05" today, "Yesterday", otherwise "3 Dec" (or "3 Dec 2025" in another year).
+// Only the time for today's chats ("2:05 PM"); otherwise the date, "Dec 22"
+// ("Mar 1, 2025" in another year). Both in the viewer's own time zone.
 function whenLabel(value) {
   const d = new Date(value)
   const now = new Date()
-  const sameDay = (a, b) => a.toDateString() === b.toDateString()
-  if (sameDay(d, now)) return d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
-  const yesterday = new Date(now)
-  yesterday.setDate(now.getDate() - 1)
-  if (sameDay(d, yesterday)) return 'Yesterday'
-  return d.toLocaleDateString(undefined, {
-    day: 'numeric', month: 'short', ...(d.getFullYear() !== now.getFullYear() && { year: 'numeric' })
+  if (d.toDateString() === now.toDateString())
+    return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+  return d.toLocaleDateString('en-US', {
+    month: 'short', day: 'numeric', ...(d.getFullYear() !== now.getFullYear() && { year: 'numeric' })
   })
 }
 
