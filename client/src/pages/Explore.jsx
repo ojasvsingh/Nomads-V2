@@ -287,6 +287,11 @@ export default function Explore() {
                 className={`explore-msg explore-msg-${m.role}`}
               >
                 <span className="explore-msg-who">{m.role === 'user' ? 'You' : 'Claude'}</span>
+                {m.role === 'assistant' && m.tools?.length > 0 && (
+                  <ul className="explore-tools" aria-label="What Claude looked at">
+                    {m.tools.map((t) => <li key={t.name} className="explore-tool-chip">{t.label}</li>)}
+                  </ul>
+                )}
                 {m.role === 'user' ? (
                   <p className="explore-msg-text">{m.text}</p>
                 ) : (

@@ -292,6 +292,37 @@
   border-left: 3px solid var(--olive);
 }
 
+/* "Checked your trips" etc. above a reply */
+.explore-tools {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 2px 0 10px;
+  padding: 0;
+}
+
+.explore-tool-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 10px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--ink-light);
+  background: var(--cream);
+  border: 1px dashed var(--border-strong);
+  border-radius: 999px;
+}
+
+.explore-tool-chip::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--olive);
+}
+
 .explore-thinking {
   margin: 0;
   color: var(--ink-light);

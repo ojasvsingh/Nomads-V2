@@ -1,13 +1,18 @@
 const Anthropic = require('@anthropic-ai/sdk')
 const prisma = require('../lib/prisma')
 const { consumeAll, refundAll, sendTooMany, userKey, ALL } = require('../lib/limits')
+const { TOOL_DEFINITIONS, runTool, toolLabel } = require('../lib/exploreTools')
 
 const MESSAGE_MAX = 1000        // characters in one message
-const CONVERSATION_MAX = 40     // messages (yours and Claude's) in one chat
+const CONVERSATION_MAX = 40     // messages the user can see (theirs and Claude's replies) in one chat
 const HISTORY_MAX = 30          // messages sent to Anthropic, the new one included
 const TITLE_MAX = 60            // characters of the first message used as the title
 
 const MODEL = 'claude-haiku-4-5-20251001'
+const MAX_TOKENS = 1500
+const MAX_TOOL_ROUNDS = 5
+const TOOL_TIME_MS = 22_000     // no new tool round starts after this
+const DEADLINE_MS = 28_000      // the final answer must be back by about here (Lambda stops at 30 s)
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
 
@@ -23,40 +28,177 @@ const parseId = (v) => {
   return Number.isSafeInteger(n) && n > 0 ? n : null
 }
 
+// ---- stored messages ----
+// Each ExploreMessage holds Anthropic content blocks. An exchange is saved as:
+//   user [text]
+//   assistant [text?, tool_use...]   } 0 to 5 tool rounds,
+//   user [tool_result...]            } hidden from the chat
+//   assistant [text]                 the reply
+
+const blocksOf = (content) => (Array.isArray(content) ? content : [])
+const hasBlock = (content, type) => blocksOf(content).some((b) => b?.type === type)
+
+// A message the user sees: their own text, or Claude's reply. Tool turns are hidden.
+const isVisible = (m) => !hasBlock(m.content, 'tool_use') && !hasBlock(m.content, 'tool_result')
+
 // The text of a message's content blocks, for display.
 const textOf = (content) => {
   if (typeof content === 'string') return content
-  if (!Array.isArray(content)) return ''
-  return content.filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n\n')
+  return blocksOf(content).filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n\n')
 }
 
-const forDisplay = (m) => ({ id: m.id, role: m.role, text: textOf(m.content), createdAt: m.createdAt })
-
-// Stored blocks as Anthropic expects them back. Text blocks are sent as plain
-// { type, text } (stored copies may carry response-only fields such as
-// citations: null); any other block is passed back unchanged.
-const toParam = (m) => ({
-  role: m.role,
-  content: Array.isArray(m.content)
-    ? m.content.map((b) => (b?.type === 'text' ? { type: 'text', text: b.text } : b))
-    : m.content
+const forDisplay = (m, tools) => ({
+  id: m.id, role: m.role, text: textOf(m.content), createdAt: m.createdAt,
+  ...(m.role === 'assistant' && { tools: tools || [] })
 })
+
+// The chat as the user sees it: tool turns left out, and each reply carries
+// the tools used to write it ({ name, label }), once each, in order.
+function displayMessages(rows) {
+  const out = []
+  let used = []
+  for (const m of rows) {
+    if (m.role === 'assistant' && hasBlock(m.content, 'tool_use')) {
+      for (const b of blocksOf(m.content)) if (b?.type === 'tool_use' && !used.includes(b.name)) used.push(b.name)
+      continue
+    }
+    if (!isVisible(m)) continue
+    if (m.role === 'user') {
+      used = []
+      out.push(forDisplay(m))
+    } else {
+      out.push(forDisplay(m, used.map((name) => ({ name, label: toolLabel(name) || 'Checked your travel data' }))))
+      used = []
+    }
+  }
+  return out
+}
+
+// Blocks as Anthropic expects them back. Response-only fields are dropped
+// (text citations: null, tool_use caller); anything else passes unchanged.
+const toParamBlock = (b) => {
+  if (b?.type === 'text') return { type: 'text', text: b.text }
+  if (b?.type === 'tool_use') return { type: 'tool_use', id: b.id, name: b.name, input: b.input }
+  return b
+}
+const toParam = (m) => ({ role: m.role, content: Array.isArray(m.content) ? m.content.map(toParamBlock) : m.content })
+
+// The latest whole exchanges that fit in HISTORY_MAX - 1 messages (the new
+// message makes HISTORY_MAX). Cutting only at the start of an exchange means
+// the history always starts with the user's own text and never separates a
+// tool_use from its tool_result.
+function trimHistory(rows) {
+  const exchanges = []
+  for (const m of rows) {
+    if (m.role === 'user' && isVisible(m)) exchanges.push([m])
+    else if (exchanges.length) exchanges[exchanges.length - 1].push(m)
+  }
+  const kept = []
+  let size = 0
+  for (let i = exchanges.length - 1; i >= 0; i--) {
+    if (size + exchanges[i].length > HISTORY_MAX - 1) break
+    kept.unshift(exchanges[i])
+    size += exchanges[i].length
+  }
+  return kept.flat()
+}
+
+const visibleCount = (rows) => rows.filter(isVisible).length
+
+// ---- prompt ----
 
 // "Tuesday, 29 December 2026" (UTC).
 const todayText = (now = new Date()) =>
   now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
 
-const systemPromptFor = (visitedNames, now) => `You are a travel planning assistant for Nomads, a personal travel journal app.
-The user has already visited: ${visitedNames.length ? visitedNames.join(', ') : 'no countries yet'}.
-When suggesting destinations, prefer places they haven't visited, but you can suggest revisiting somewhere if it's a great fit for their request.
-Give a clear, structured trip plan: suggested countries/cities, rough duration, estimated budget, and a few highlights for each.
+const systemPromptFor = (now) => `You are a travel planning assistant for Nomads, a personal travel journal app.
+
+You have read-only tools for this user's own travel data: list_my_trips, get_trip_details, search_my_memories and get_travel_stats. Use them whenever the user mentions their own trips, memories, past travels or where they have been, and before saying anything about their travel history. Never invent trips, memories, dates or places the user has been: only describe what the tools return, and if the tools don't show something, say so.
+
+When suggesting destinations, check where they have already been (get_travel_stats) and prefer places they haven't visited, but you can suggest revisiting somewhere if it's a great fit for their request. You can still plan new trips from your general knowledge. Give a clear, structured trip plan: suggested countries/cities, rough duration, estimated budget, and a few highlights for each.
+
 Today's date is ${todayText(now)}.`
 
 // The first TITLE_MAX characters, on one line. Array.from keeps emoji whole.
 const titleFrom = (message) => Array.from(message.replace(/\s+/g, ' ').trim()).slice(0, TITLE_MAX).join('').trim()
 
+// ---- agent loop ----
+
+class NoReply extends Error {}
+
+// Calls Claude with the tools, running any it asks for, until it answers in
+// text. After MAX_TOOL_ROUNDS rounds or TOOL_TIME_MS, it asks once more with
+// tool_choice "none" (the tools must still be sent, since the history holds
+// tool_use blocks), so the exchange always ends in a text reply.
+// Returns the hidden tool turns to save, the final reply blocks and a summary for the log.
+async function runAgent(userId, system, history) {
+  const started = Date.now()
+  const elapsed = () => Date.now() - started
+  const messages = [...history]
+  const turns = []
+  const toolsUsed = []
+  let rounds = 0
+  let failedTools = 0
+  let stopped = 'answered'
+
+  const ask = (extra, options) => anthropic.messages.create(
+    { model: MODEL, max_tokens: MAX_TOKENS, system, tools: TOOL_DEFINITIONS, messages, ...extra },
+    options
+  )
+  const lateOptions = () => ({ timeout: Math.max(3_000, DEADLINE_MS - elapsed()), maxRetries: 0 })
+
+  const log = (fields) => console.log(JSON.stringify({
+    event: 'explore_agent', rounds, tools: toolsUsed, failed_tools: failedTools, stopped, ms: elapsed(), ...fields
+  }))
+
+  let response
+  try {
+    response = await ask({}, { timeout: 12_000, maxRetries: 1 })
+
+    while (response.stop_reason === 'tool_use') {
+      const toolUses = response.content.filter((b) => b.type === 'tool_use')
+      if (!toolUses.length) break
+      const askedAt = new Date()
+      // Each runTool resolves (never throws), so one failing tool doesn't stop the others.
+      const results = await Promise.all(toolUses.map((b) => runTool(userId, b)))
+      rounds++
+      failedTools += results.filter((r) => !r.ok).length
+      toolUses.forEach((b) => toolsUsed.push(b.name))
+      const resultBlocks = results.map((r) => r.block)
+      turns.push(
+        { role: 'assistant', content: response.content, createdAt: askedAt },
+        { role: 'user', content: resultBlocks, createdAt: new Date() }
+      )
+      messages.push({ role: 'assistant', content: response.content.map(toParamBlock) }, { role: 'user', content: resultBlocks })
+
+      if (rounds >= MAX_TOOL_ROUNDS) { stopped = 'max_rounds'; break }
+      if (elapsed() >= TOOL_TIME_MS) { stopped = 'time'; break }
+      response = await ask({}, lateOptions())
+    }
+
+    if (stopped !== 'answered') response = await ask({ tool_choice: { type: 'none' } }, lateOptions())
+  } catch (err) {
+    log({ ok: false, error: err.constructor?.name || 'Error', status: err.status })
+    throw err
+  }
+
+  // Only the text is kept: a reply cut off by max_tokens could end in a
+  // half-written tool_use with no result, which would break later requests.
+  const reply = response.content.filter((b) => b.type === 'text' && typeof b.text === 'string' && b.text.trim())
+  if (response.stop_reason === 'refusal' || !reply.length) {
+    log({ ok: false, stop_reason: response.stop_reason })
+    throw new NoReply(`No usable reply (stop_reason: ${response.stop_reason})`)
+  }
+  log({ ok: true, stop_reason: response.stop_reason })
+  return { turns, reply, toolsUsed }
+}
+
 class ChatGone extends Error {}
 class ChatFull extends Error {}
+
+const messageSelect = { id: true, role: true, content: true, createdAt: true }
+
+// ---- endpoints ----
 
 // GET /api/explore/conversations
 exports.listConversations = async (req, res) => {
@@ -82,11 +224,11 @@ exports.getConversation = async (req, res) => {
       where: { id, userId: req.user.id },
       select: {
         id: true, title: true, createdAt: true, updatedAt: true,
-        messages: { orderBy: { id: 'asc' }, select: { id: true, role: true, content: true, createdAt: true } }
+        messages: { orderBy: { id: 'asc' }, select: messageSelect }
       }
     })
     if (!conversation) return res.status(404).json(NOT_FOUND)
-    res.json({ ...conversation, messages: conversation.messages.map(forDisplay) })
+    res.json({ ...conversation, messages: displayMessages(conversation.messages) })
   } catch (err) {
     console.error('getConversation error:', err)
     res.status(500).json({ error: 'Server error' })
@@ -109,7 +251,8 @@ exports.deleteConversation = async (req, res) => {
 
 // POST /api/explore/messages  { conversationId?, message }
 // Without a conversationId a new chat is started. Nothing is saved unless
-// Claude answers: then your message and the reply are saved together.
+// Claude's final reply arrives: then the whole exchange (your message, any
+// tool turns, the reply) is saved together, in order.
 exports.sendMessage = async (req, res) => {
   const raw = req.body?.message
   if (typeof raw !== 'string' || !raw.trim()) return res.status(400).json({ error: 'Please write a message first' })
@@ -128,43 +271,28 @@ exports.sendMessage = async (req, res) => {
     if (!isNew) {
       const conversation = await prisma.exploreConversation.findFirst({
         where: { id: conversationId, userId },
-        select: { _count: { select: { messages: true } } }
+        select: { messages: { orderBy: { id: 'asc' }, select: { role: true, content: true } } }
       })
       if (!conversation) return res.status(404).json(NOT_FOUND)
-      if (conversation._count.messages + 2 > CONVERSATION_MAX) return res.status(409).json(FULL)
-      // The latest messages, oldest first. It has to start with one of yours.
-      history = (await prisma.exploreMessage.findMany({
-        where: { conversationId },
-        orderBy: { id: 'desc' },
-        take: HISTORY_MAX - 1,
-        select: { role: true, content: true }
-      })).reverse()
-      while (history.length && history[0].role !== 'user') history.shift()
+      if (visibleCount(conversation.messages) + 2 > CONVERSATION_MAX) return res.status(409).json(FULL)
+      history = trimHistory(conversation.messages)
     }
   } catch (err) {
     console.error('sendMessage (load) error:', err)
     return res.status(500).json({ error: 'Server error' })
   }
 
-  // Each message counts. Given back below if no reply is saved.
+  // One message counts once, however many tool rounds it takes. Given back
+  // below if no reply is saved.
   const limit = await consumeAll([['exploreUser', userKey(userId)], ['exploreGlobal', ALL]])
   if (!limit.ok) return sendTooMany(res, limit.blocked)
 
   try {
-    const visited = await prisma.visitedCountry.findMany({ where: { userId }, select: { countryName: true } })
     const sentAt = new Date()
     const userContent = [{ type: 'text', text: message }]
-
-    const response = await anthropic.messages.create({
-      model: MODEL,
-      max_tokens: 1024,
-      system: systemPromptFor(visited.map((c) => c.countryName), sentAt),
-      messages: [...history.map(toParam), { role: 'user', content: userContent }]
-    })
-
-    const reply = textOf(response.content).trim()
-    if (response.stop_reason === 'refusal' || !reply)
-      throw new Error(`No usable reply (stop_reason: ${response.stop_reason})`)
+    const { turns, reply, toolsUsed } = await runAgent(
+      userId, systemPromptFor(sentAt), [...history.map(toParam), { role: 'user', content: userContent }]
+    )
 
     const saved = await prisma.$transaction(async (tx) => {
       let id = conversationId
@@ -175,29 +303,29 @@ exports.sendMessage = async (req, res) => {
         // tab, while Claude was answering.
         const still = await tx.exploreConversation.findFirst({
           where: { id, userId },
-          select: { _count: { select: { messages: true } } }
+          select: { messages: { select: { role: true, content: true } } }
         })
         if (!still) throw new ChatGone()
-        if (still._count.messages + 2 > CONVERSATION_MAX) throw new ChatFull()
+        if (visibleCount(still.messages) + 2 > CONVERSATION_MAX) throw new ChatFull()
       }
-      const select = { id: true, role: true, content: true, createdAt: true }
-      const userMessage = await tx.exploreMessage.create({
-        data: { conversationId: id, role: 'user', content: userContent, createdAt: sentAt }, select
-      })
-      const assistantMessage = await tx.exploreMessage.create({
-        data: { conversationId: id, role: 'assistant', content: response.content }, select
-      })
+      const save = (role, content, createdAt) =>
+        tx.exploreMessage.create({ data: { conversationId: id, role, content, createdAt }, select: messageSelect })
+      // One at a time, so the ids keep the exchange in order.
+      const userMessage = await save('user', userContent, sentAt)
+      for (const t of turns) await save(t.role, t.content, t.createdAt)
+      const assistantMessage = await save('assistant', reply, new Date())
       const conversation = await tx.exploreConversation.update({
         where: { id }, data: { updatedAt: new Date() }, select: { id: true, title: true, updatedAt: true }
       })
       return { conversation, userMessage, assistantMessage }
     })
 
+    const tools = [...new Set(toolsUsed)].map((name) => ({ name, label: toolLabel(name) || 'Checked your travel data' }))
     res.status(isNew ? 201 : 200).json({
       conversationId: saved.conversation.id,
       conversation: saved.conversation,
-      reply,
-      messages: [forDisplay(saved.userMessage), forDisplay(saved.assistantMessage)]
+      reply: textOf(reply),
+      messages: [forDisplay(saved.userMessage), forDisplay(saved.assistantMessage, tools)]
     })
   } catch (err) {
     await refundAll(limit.results).catch(() => {})
@@ -209,4 +337,4 @@ exports.sendMessage = async (req, res) => {
 }
 
 // For tests.
-exports._internals = { titleFrom, textOf, todayText, CONVERSATION_MAX, HISTORY_MAX }
+exports._internals = { titleFrom, textOf, todayText, trimHistory, displayMessages, isVisible, CONVERSATION_MAX, HISTORY_MAX }
