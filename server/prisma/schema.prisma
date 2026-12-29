@@ -23,6 +23,7 @@ model User {
   memories         Memory[]
   visitedCountries VisitedCountry[]
   exploreSessions  ExploreSession[]
+  exploreConversations ExploreConversation[]
   trips            Trip[]
 }
 
@@ -65,6 +66,8 @@ model Memory {
   trip         Trip?     @relation(fields: [tripId], references: [id], onDelete: SetNull)
 }
 
+// Old one-shot Explore plans. Kept so scripts/migrate-explore-sessions.js
+// can copy them into conversations; nothing else reads or writes it now.
 model ExploreSession {
   id        Int      @id @default(autoincrement())
   prompt    String
@@ -72,6 +75,37 @@ model ExploreSession {
   createdAt DateTime @default(now())
   userId    Int
   user      User     @relation(fields: [userId], references: [id])
+}
+
+// An Explore chat. updatedAt moves forward with every new message.
+model ExploreConversation {
+  id        Int              @id @default(autoincrement())
+  title     String
+  userId    Int
+  user      User             @relation(fields: [userId], references: [id])
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+  messages  ExploreMessage[]
+
+  @@index([userId, updatedAt])
+}
+
+enum ExploreRole {
+  user
+  assistant
+}
+
+// One turn of an Explore chat. content is the Anthropic content blocks
+// exactly as sent or received, e.g. [{ "type": "text", "text": "..." }].
+model ExploreMessage {
+  id             Int                 @id @default(autoincrement())
+  conversationId Int
+  conversation   ExploreConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           ExploreRole
+  content        Json
+  createdAt      DateTime            @default(now())
+
+  @@index([conversationId, id])
 }
 
 model VisitedCountry {

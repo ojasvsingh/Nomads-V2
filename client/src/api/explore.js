@@ -1,4 +1,8 @@
 import API from './client'
 
-export const askExplore = (message) => API.post('/explore', { message })
-export const getExploreHistory = () => API.get('/explore')
+export const listConversations = () => API.get('/explore/conversations')
+export const getConversation = (id) => API.get(`/explore/conversations/${id}`)
+export const deleteConversation = (id) => API.delete(`/explore/conversations/${id}`)
+// Without a conversationId, the server starts a new chat.
+export const sendExploreMessage = (message, conversationId) =>
+  API.post('/explore/messages', conversationId ? { conversationId, message } : { message })

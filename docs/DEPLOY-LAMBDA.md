@@ -89,8 +89,8 @@ Then:
 | `NODE_ENV` | (unset); set `production` | no |
 | `DB_POOL_MAX` | `3`: database connections per running instance | no |
 | `LIMITS_HASH_SECRET` | uses `JWT_SECRET`: key for hashing IPs and emails in usage counters | **yes** |
-| `LIMIT_EXPLORE_PER_USER_PER_DAY` | `10` | no |
-| `LIMIT_EXPLORE_TOTAL_PER_DAY` | `50` | no |
+| `LIMIT_EXPLORE_PER_USER_PER_DAY` | `30` | no |
+| `LIMIT_EXPLORE_TOTAL_PER_DAY` | `150` | no |
 | `LIMIT_FAILED_LOGINS_PER_EMAIL_IP_PER_15_MIN` | `10` | no |
 | `LIMIT_FAILED_LOGINS_PER_IP_PER_15_MIN` | `50` | no |
 | `LIMIT_SIGNUPS_PER_IP_PER_HOUR` | `5` | no |

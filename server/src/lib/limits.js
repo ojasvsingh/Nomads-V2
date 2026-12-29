@@ -19,11 +19,11 @@ const DAY = 24 * HOUR
 // name: { env, default limit, window, message for the person who hit it }
 const DEFINITIONS = {
   exploreUser: {
-    env: 'LIMIT_EXPLORE_PER_USER_PER_DAY', limit: 10, windowMs: DAY,
-    message: (l) => `You've used all ${l} Explore trip plans for today. You can plan more tomorrow.`
+    env: 'LIMIT_EXPLORE_PER_USER_PER_DAY', limit: 30, windowMs: DAY,
+    message: (l) => `You've sent all ${l} Explore messages for today. You can chat again tomorrow.`
   },
   exploreGlobal: {
-    env: 'LIMIT_EXPLORE_TOTAL_PER_DAY', limit: 50, windowMs: DAY,
+    env: 'LIMIT_EXPLORE_TOTAL_PER_DAY', limit: 150, windowMs: DAY,
     message: () => 'Explore is very popular today and has reached its daily limit. Please try again tomorrow.'
   },
   loginEmailIp: {
