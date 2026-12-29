@@ -323,6 +323,28 @@
   background: var(--olive);
 }
 
+/* "Weather data by Open-Meteo.com", "© OpenStreetMap contributors" */
+.explore-credits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 10px 0 0;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+  font-size: 0.72rem;
+}
+
+.explore-credits a {
+  color: var(--ink-light);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 2px;
+}
+
+.explore-credits a:hover {
+  color: var(--terracotta-dark);
+}
+
 .explore-thinking {
   margin: 0;
   color: var(--ink-light);

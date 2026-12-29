@@ -45,7 +45,7 @@ Then:
 - **Code → Runtime settings → Edit → Handler:** `run.sh`
 - **Configuration → General configuration → Edit:**
   - Memory: **512 MB**
-  - Timeout: **30 seconds**
+  - Timeout: **60 seconds** (an Explore reply can take up to about 55 seconds when Claude checks the weather or looks up places)
 - **Code → Layers → Add a layer → Specify an ARN:**
   ```
   arn:aws:lambda:us-east-2:753240598075:layer:LambdaAdapterLayerArm64:30

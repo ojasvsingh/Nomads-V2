@@ -1,7 +1,7 @@
 const Anthropic = require('@anthropic-ai/sdk')
 const prisma = require('../lib/prisma')
 const { consumeAll, refundAll, sendTooMany, userKey, ALL } = require('../lib/limits')
-const { TOOL_DEFINITIONS, runTool, toolLabel } = require('../lib/exploreTools')
+const { TOOL_DEFINITIONS, runTool, toolLabel, toolSources } = require('../lib/exploreTools')
 
 const MESSAGE_MAX = 1000        // characters in one message
 const CONVERSATION_MAX = 40     // messages the user can see (theirs and Claude's replies) in one chat
@@ -11,8 +11,8 @@ const TITLE_MAX = 60            // characters of the first message used as the t
 const MODEL = 'claude-haiku-4-5-20251001'
 const MAX_TOKENS = 1500
 const MAX_TOOL_ROUNDS = 5
-const TOOL_TIME_MS = 22_000     // no new tool round starts after this
-const DEADLINE_MS = 28_000      // the final answer must be back by about here (Lambda stops at 30 s)
+const TOOL_TIME_MS = 45_000     // no new tool round starts after this (weather and place lookups are slow)
+const DEADLINE_MS = 55_000      // the final answer must be back by about here (the Lambda timeout is 60 s)
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
 
@@ -47,28 +47,41 @@ const textOf = (content) => {
   return blocksOf(content).filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n\n')
 }
 
-const forDisplay = (m, tools) => ({
+// What a reply shows about the tools behind it: chips ({ name, label }, one
+// per tool, in order) and the outside data it used ('openstreetmap',
+// 'open-meteo'), for the attribution under it.
+function toolSummary(calls) {
+  const names = []
+  const sources = []
+  for (const { name, input } of calls) {
+    if (!names.includes(name)) names.push(name)
+    for (const src of toolSources(name, input)) if (!sources.includes(src)) sources.push(src)
+  }
+  return { tools: names.map((name) => ({ name, label: toolLabel(name) || 'Checked your travel data' })), sources }
+}
+
+const forDisplay = (m, calls) => ({
   id: m.id, role: m.role, text: textOf(m.content), createdAt: m.createdAt,
-  ...(m.role === 'assistant' && { tools: tools || [] })
+  ...(m.role === 'assistant' && toolSummary(calls || []))
 })
 
 // The chat as the user sees it: tool turns left out, and each reply carries
-// the tools used to write it ({ name, label }), once each, in order.
+// a summary of the tools used to write it.
 function displayMessages(rows) {
   const out = []
-  let used = []
+  let calls = []
   for (const m of rows) {
     if (m.role === 'assistant' && hasBlock(m.content, 'tool_use')) {
-      for (const b of blocksOf(m.content)) if (b?.type === 'tool_use' && !used.includes(b.name)) used.push(b.name)
+      for (const b of blocksOf(m.content)) if (b?.type === 'tool_use') calls.push({ name: b.name, input: b.input })
       continue
     }
     if (!isVisible(m)) continue
     if (m.role === 'user') {
-      used = []
+      calls = []
       out.push(forDisplay(m))
     } else {
-      out.push(forDisplay(m, used.map((name) => ({ name, label: toolLabel(name) || 'Checked your travel data' }))))
-      used = []
+      out.push(forDisplay(m, calls))
+      calls = []
     }
   }
   return out
@@ -115,6 +128,8 @@ const systemPromptFor = (now) => `You are a travel planning assistant for Nomads
 
 You have read-only tools for this user's own travel data: list_my_trips, get_trip_details, search_my_memories and get_travel_stats. Use them whenever the user mentions their own trips, memories, past travels or where they have been, and before saying anything about their travel history. Never invent trips, memories, dates or places the user has been: only describe what the tools return, and if the tools don't show something, say so.
 
+You also have two outside tools. Use search_places when you're unsure where a place is or which place the user means. Use get_weather whenever the user asks about weather, climate, what to pack, or the best time to visit, instead of guessing. get_weather returns either a forecast (for dates within the next 16 days) or what's typical for those dates based on the last 3 years; always say clearly which one your numbers are, and never call typical weather a forecast.
+
 When suggesting destinations, check where they have already been (get_travel_stats) and prefer places they haven't visited, but you can suggest revisiting somewhere if it's a great fit for their request. You can still plan new trips from your general knowledge. Give a clear, structured trip plan: suggested countries/cities, rough duration, estimated budget, and a few highlights for each.
 
 Today's date is ${todayText(now)}.`
@@ -137,6 +152,7 @@ async function runAgent(userId, system, history) {
   const messages = [...history]
   const turns = []
   const toolsUsed = []
+  const toolCalls = []
   let rounds = 0
   let failedTools = 0
   let stopped = 'answered'
@@ -153,7 +169,8 @@ async function runAgent(userId, system, history) {
 
   let response
   try {
-    response = await ask({}, { timeout: 12_000, maxRetries: 1 })
+    // The first call may retry once; later ones get only the time left.
+    response = await ask({}, { timeout: 20_000, maxRetries: 1 })
 
     while (response.stop_reason === 'tool_use') {
       const toolUses = response.content.filter((b) => b.type === 'tool_use')
@@ -163,7 +180,7 @@ async function runAgent(userId, system, history) {
       const results = await Promise.all(toolUses.map((b) => runTool(userId, b)))
       rounds++
       failedTools += results.filter((r) => !r.ok).length
-      toolUses.forEach((b) => toolsUsed.push(b.name))
+      toolUses.forEach((b) => { toolsUsed.push(b.name); toolCalls.push({ name: b.name, input: b.input }) })
       const resultBlocks = results.map((r) => r.block)
       turns.push(
         { role: 'assistant', content: response.content, createdAt: askedAt },
@@ -190,7 +207,7 @@ async function runAgent(userId, system, history) {
     throw new NoReply(`No usable reply (stop_reason: ${response.stop_reason})`)
   }
   log({ ok: true, stop_reason: response.stop_reason })
-  return { turns, reply, toolsUsed }
+  return { turns, reply, toolCalls }
 }
 
 class ChatGone extends Error {}
@@ -290,7 +307,7 @@ exports.sendMessage = async (req, res) => {
   try {
     const sentAt = new Date()
     const userContent = [{ type: 'text', text: message }]
-    const { turns, reply, toolsUsed } = await runAgent(
+    const { turns, reply, toolCalls } = await runAgent(
       userId, systemPromptFor(sentAt), [...history.map(toParam), { role: 'user', content: userContent }]
     )
 
@@ -320,12 +337,11 @@ exports.sendMessage = async (req, res) => {
       return { conversation, userMessage, assistantMessage }
     })
 
-    const tools = [...new Set(toolsUsed)].map((name) => ({ name, label: toolLabel(name) || 'Checked your travel data' }))
     res.status(isNew ? 201 : 200).json({
       conversationId: saved.conversation.id,
       conversation: saved.conversation,
       reply: textOf(reply),
-      messages: [forDisplay(saved.userMessage), forDisplay(saved.assistantMessage, tools)]
+      messages: [forDisplay(saved.userMessage), forDisplay(saved.assistantMessage, toolCalls)]
     })
   } catch (err) {
     await refundAll(limit.results).catch(() => {})

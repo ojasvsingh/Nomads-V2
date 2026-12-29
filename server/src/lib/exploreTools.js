@@ -1,6 +1,7 @@
-// Read-only tools the Explore agent can call to look at the logged-in user's
-// own travel data. Each tool keeps its Anthropic definition and its handler
-// together.
+// Read-only tools the Explore agent can call: the logged-in user's own travel
+// data, plus two outside services (place search through OpenStreetMap's
+// Nominatim, and weather from Open-Meteo). Each tool keeps its Anthropic
+// definition and its handler together.
 //
 // Safety rules for every handler:
 //   - The user id comes from the server (runTool's first argument), never from
@@ -9,16 +10,26 @@
 //     loop returns to Claude as a tool_result with is_error: true.
 //   - Results are small JSON with no user ids, emails, photo links or share
 //     tokens. An unknown id, or someone else's, is a normal "not found" result.
+//   - An outside service that fails throws ToolUnavailable: a friendly
+//     is_error result, not a server error.
+//   - Nothing about the user is sent to outside services: only the place name
+//     or coordinates and dates that Claude asks about.
 
 const prisma = require('./prisma')
 const { TRIP_MEMORY_ORDER } = require('../controllers/tripController')
+const { searchPlaces, round2 } = require('./geocoder')
+const { getWeather, rangeProblem, WeatherUnavailable } = require('./weather')
+const { consumeAll, userKey } = require('./limits')
 
 const MAX_RESULTS = 20
 const JOURNAL_MAX = 300
 const TRIP_MEMORIES_MAX = 40
 const QUERY_MAX = 100
+const PLACE_QUERY_MAX = 200
+const PLACES_MAX = 5
 
 class ToolInputError extends Error {}
+class ToolUnavailable extends Error {}
 
 // ---- input checks ----
 
@@ -49,6 +60,34 @@ const optionalDate = (v, name) => {
   const d = new Date(`${v}T00:00:00Z`)
   if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== v) throw new ToolInputError(`${name} is not a real date.`)
   return d
+}
+
+const requiredDate = (v, name) => {
+  const d = optionalDate(v, name)
+  if (!d) throw new ToolInputError(`${name} is required (YYYY-MM-DD).`)
+  return v
+}
+
+const placeQuery = (v, name) => {
+  if (typeof v !== 'string' || v.trim().length < 2 || v.trim().length > PLACE_QUERY_MAX)
+    throw new ToolInputError(`${name} must be between 2 and ${PLACE_QUERY_MAX} characters.`)
+  return v.trim()
+}
+
+const coordinate = (v, name, max) => {
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < -max || v > max)
+    throw new ToolInputError(`${name} must be a number from -${max} to ${max}.`)
+  return round2(v)
+}
+
+// A Nominatim search, counted against the user's daily place-lookup limit
+// (the same one the memory form's place search uses).
+async function findPlaces(userId, query) {
+  const limit = await consumeAll([['placesUser', userKey(userId)]])
+  if (!limit.ok) throw new ToolUnavailable("The user has reached today's limit for place lookups. Try again tomorrow.")
+  const results = await searchPlaces(query)
+  if (results === null) throw new ToolUnavailable("Place search (OpenStreetMap) isn't answering right now. Please try again in a little while.")
+  return results
 }
 
 // ---- output helpers ----
@@ -238,6 +277,93 @@ const TOOLS = {
         most_recent_trip: brief(latest)
       }
     }
+  },
+
+  search_places: {
+    label: 'Looked up places',
+    sources: () => ['openstreetmap'],
+    definition: {
+      name: 'search_places',
+      description:
+        `Look up a place by name with OpenStreetMap: up to ${PLACES_MAX} matches with name, type (city, country, national park...), country, country code and latitude/longitude. Use it when you're unsure where a place is or which one the user means.`,
+      input_schema: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', minLength: 2, maxLength: PLACE_QUERY_MAX, description: 'The place, e.g. "Porto" or "Torres del Paine".' },
+          limit: { type: 'integer', minimum: 1, maximum: PLACES_MAX, description: `Default ${PLACES_MAX}.` }
+        },
+        required: ['query'],
+        additionalProperties: false
+      }
+    },
+    async run(userId, input) {
+      const { query, limit } = knownKeys(input, ['query', 'limit'])
+      const q = placeQuery(query, 'query')
+      const take = Math.min(optionalLimit(limit, PLACES_MAX), PLACES_MAX)
+      const places = (await findPlaces(userId, q)).slice(0, take)
+      if (!places.length) return notFound(`No places found for "${q}".`)
+      return {
+        found: true,
+        places: places.map((p) => ({
+          name: p.name, type: p.type, country: p.country, country_code: p.countryCode, latitude: p.lat, longitude: p.lon
+        }))
+      }
+    }
+  },
+
+  get_weather: {
+    label: 'Checked the weather',
+    // A place name is looked up on OpenStreetMap first.
+    sources: (input) => (input && typeof input.place === 'string' && !(typeof input.latitude === 'number' && typeof input.longitude === 'number')
+      ? ['open-meteo', 'openstreetmap'] : ['open-meteo']),
+    definition: {
+      name: 'get_weather',
+      description:
+        'Weather for a place and dates, from Open-Meteo. Give a place name, or latitude and longitude. Dates are YYYY-MM-DD, from today up to a year ahead, at most 31 days. ' +
+        'If the whole range is within the next 16 days the result is a daily forecast (kind "forecast"). Otherwise it is what is typical for those dates, averaged over the last 3 years (kind "typical"): never present that as a forecast. ' +
+        'Temperatures in °C and °F, precipitation in mm.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          place: { type: 'string', maxLength: PLACE_QUERY_MAX, description: 'Place name, e.g. "Kyoto". Not needed if you give coordinates.' },
+          latitude: { type: 'number', minimum: -90, maximum: 90 },
+          longitude: { type: 'number', minimum: -180, maximum: 180 },
+          start_date: { type: 'string', description: 'First day, YYYY-MM-DD.' },
+          end_date: { type: 'string', description: 'Last day, YYYY-MM-DD.' }
+        },
+        required: ['start_date', 'end_date'],
+        additionalProperties: false
+      }
+    },
+    async run(userId, input) {
+      const { place, latitude, longitude, start_date, end_date } =
+        knownKeys(input, ['place', 'latitude', 'longitude', 'start_date', 'end_date'])
+      const start = requiredDate(start_date, 'start_date')
+      const end = requiredDate(end_date, 'end_date')
+      const problem = rangeProblem(start, end)
+      if (problem) throw new ToolInputError(problem)
+
+      let location
+      const hasLat = latitude !== undefined && latitude !== null
+      const hasLon = longitude !== undefined && longitude !== null
+      if (hasLat || hasLon) {
+        if (!(hasLat && hasLon)) throw new ToolInputError('Give both latitude and longitude, or a place name.')
+        location = { name: typeof place === 'string' ? place.trim() || null : null, latitude: coordinate(latitude, 'latitude', 90), longitude: coordinate(longitude, 'longitude', 180) }
+      } else {
+        if (place === undefined || place === null) throw new ToolInputError('Give a place name, or latitude and longitude.')
+        const q = placeQuery(place, 'place')
+        const [best] = await findPlaces(userId, q)
+        if (!best) return notFound(`Couldn't find a place called "${q}". Try a more specific name, or give coordinates.`)
+        location = { name: best.name, country: best.country, latitude: best.lat, longitude: best.lon }
+      }
+
+      try {
+        return { found: true, location, ...(await getWeather(location.latitude, location.longitude, start, end)) }
+      } catch (err) {
+        if (err instanceof WeatherUnavailable) throw new ToolUnavailable(err.message)
+        throw err
+      }
+    }
   }
 }
 
@@ -257,12 +383,18 @@ async function runTool(userId, block) {
     return { block: result(await tool.run(userId, block.input)), ok: true }
   } catch (err) {
     if (err instanceof ToolInputError) return { block: result(`Invalid input: ${err.message}`, true), ok: false }
+    if (err instanceof ToolUnavailable) return { block: result(err.message, true), ok: false }
     console.error(`Explore tool ${block.name} failed:`, err)
     return { block: result("This tool couldn't read the data right now.", true), ok: false }
   }
 }
 
 // What the chat shows for a tool, e.g. "Checked your trips".
-const toolLabel = (name) => TOOLS[name]?.label || null
+const toolLabel = (name) => (Object.prototype.hasOwnProperty.call(TOOLS, name) ? TOOLS[name].label : null)
 
-module.exports = { TOOL_DEFINITIONS, runTool, toolLabel, ToolInputError, TOOL_NAMES: Object.keys(TOOLS) }
+// Outside data a tool call used, for the attribution under a reply:
+// 'openstreetmap' and/or 'open-meteo'.
+const toolSources = (name, input) =>
+  (Object.prototype.hasOwnProperty.call(TOOLS, name) && TOOLS[name].sources ? TOOLS[name].sources(input) : [])
+
+module.exports = { TOOL_DEFINITIONS, runTool, toolLabel, toolSources, ToolInputError, ToolUnavailable, TOOL_NAMES: Object.keys(TOOLS) }

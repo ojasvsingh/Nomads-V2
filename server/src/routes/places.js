@@ -52,7 +52,7 @@ router.post('/reverse', async (req, res) => {
 
 // POST /api/places/search
 // Body:     { query: "Sintra" }   (2 to 200 characters)
-// Response: { results: [{ name, city, country, countryCode, lat, lon }] }   up to 5,
+// Response: { results: [{ name, type, city, country, countryCode, lat, lon }] }   up to 5,
 //           coordinates rounded to 2 decimals. 502 if the search service failed.
 // Nominatim doesn't allow autocomplete, so clients call this only when the
 // user asks (a Search button or Enter), never while typing.

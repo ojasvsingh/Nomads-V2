@@ -16,6 +16,12 @@ const SUGGESTIONS = [
   'A first trip to Japan in spring, mixing cities and countryside',
 ]
 
+// Credit lines for outside data a reply used (the server lists them in `sources`).
+const SOURCE_CREDITS = {
+  'open-meteo': { text: 'Weather data by Open-Meteo.com', href: 'https://open-meteo.com/' },
+  openstreetmap: { text: '© OpenStreetMap contributors', href: 'https://www.openstreetmap.org/copyright' },
+}
+
 const parseId = (v) => (v && /^\d+$/.test(v) ? Number(v) : null)
 const errorText = (err, fallback) => err?.response?.data?.error || fallback
 
@@ -298,6 +304,13 @@ export default function Explore() {
                   <div className="explore-reply">
                     <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: MarkdownLink }}>{m.text}</ReactMarkdown>
                   </div>
+                )}
+                {m.role === 'assistant' && m.sources?.some((s) => SOURCE_CREDITS[s]) && (
+                  <p className="explore-credits">
+                    {m.sources.filter((s) => SOURCE_CREDITS[s]).map((s) => (
+                      <a key={s} href={SOURCE_CREDITS[s].href} target="_blank" rel="noopener noreferrer">{SOURCE_CREDITS[s].text}</a>
+                    ))}
+                  </p>
                 )}
               </div>
             ))}

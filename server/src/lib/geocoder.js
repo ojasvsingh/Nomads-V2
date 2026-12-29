@@ -132,8 +132,8 @@ async function reverseMany(coords) {
 
 // ---- search: text -> up to 5 places ----
 
-// Searches for places by name. Returns [{ name, city, country, countryCode,
-// lat, lon }] (coordinates rounded to 2 decimals; up to 5), [] when nothing
+// Searches for places by name. Returns [{ name, type, city, country,
+// countryCode, lat, lon }] (type is Nominatim's kind of place, e.g. "city") (coordinates rounded to 2 decimals; up to 5), [] when nothing
 // matches, or null if the search failed. Same queue, User-Agent, timeout and
 // cache as reverse lookups; failures aren't cached.
 async function searchPlaces(query) {
@@ -159,6 +159,7 @@ async function searchPlaces(query) {
         if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue
         const place = {
           name: r.name || String(r.display_name || '').split(',')[0].trim() || null,
+          type: r.addresstype || r.type || null,
           city: cityOf(r.address),
           country: r.address?.country || null,
           countryCode: countryCodeOf(r.address),
