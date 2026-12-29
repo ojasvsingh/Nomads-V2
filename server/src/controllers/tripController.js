@@ -2,6 +2,7 @@ const prisma = require('../lib/prisma')
 const { coverToFilename, tripResponse } = require('../lib/photos')
 const { isUploadFilename } = require('../lib/storage')
 const { placeFieldsError, placeData } = require('../lib/memoryPlace')
+const { cleanPlanNotes } = require('../lib/tripPlan')
 
 // isPublic / makeMemoriesPublic are optional, but must be true or false when sent.
 const optionalBoolError = (body, keys) => {
@@ -19,6 +20,8 @@ exports.createTrip = async (req, res) => {
   const { name, countryCodes, startDate, endDate, coverPhoto, isPublic } = req.body
   const boolError = optionalBoolError(req.body, ['isPublic'])
   if (boolError) return res.status(400).json({ error: boolError })
+  const notes = cleanPlanNotes(req.body.planNotes)
+  if (notes.error) return res.status(400).json({ error: notes.error })
   if (!name || !Array.isArray(countryCodes) || countryCodes.length === 0 || !startDate || !endDate)
     return res.status(400).json({ error: 'Name, at least one country, start date and end date are required' })
 
@@ -41,6 +44,7 @@ exports.createTrip = async (req, res) => {
         endDate: new Date(endDate),
         coverPhoto: coverName || null,
         isPublic: isPublic === true,
+        planNotes: notes.value ?? null,
         userId: req.user.id
       }
     })
@@ -173,7 +177,8 @@ exports.getTrips = async (req, res) => {
     const trips = await prisma.trip.findMany({
       where: { userId: req.user.id },
       orderBy: { startDate: 'desc' },
-      include: { _count: { select: { memories: true } } }
+      include: { _count: { select: { memories: true } } },
+      omit: { planNotes: true } // can be long; the trip page loads it
     })
     res.json(await Promise.all(trips.map(tripResponse)))
   } catch (err) {
@@ -205,6 +210,9 @@ exports.updateTrip = async (req, res) => {
   const { name, countryCodes, startDate, endDate, coverPhoto, isPublic, makeMemoriesPublic } = req.body
   const boolError = optionalBoolError(req.body, ['isPublic', 'makeMemoriesPublic'])
   if (boolError) return res.status(400).json({ error: boolError })
+  // planNotes: leave out to keep, null or "" to clear.
+  const notes = cleanPlanNotes(req.body.planNotes)
+  if (notes.error) return res.status(400).json({ error: notes.error })
   let coverName
   try {
     coverName = coverToFilename(coverPhoto)
@@ -238,7 +246,8 @@ exports.updateTrip = async (req, res) => {
           startDate: startDate ? nextStart : undefined,
           endDate: endDate ? nextEnd : undefined,
           coverPhoto: coverName,
-          isPublic
+          isPublic,
+          planNotes: notes.value
         }
       })
       let memoriesMadePublic = 0

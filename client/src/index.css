@@ -246,6 +246,17 @@ input, select, textarea, button {
   padding: 3px 10px;
 }
 
+/* A trip that hasn't started yet */
+.upcoming-badge {
+  color: var(--olive);
+  border-color: var(--olive);
+  background: rgba(138, 139, 92, 0.1);
+}
+
+.upcoming-badge + .private-badge {
+  margin-left: 6px;
+}
+
 /* Checkbox with a label, e.g. "Make this memory public" / "Make this trip public". */
 .memory-form-toggle {
   display: flex;
@@ -262,4 +273,15 @@ input, select, textarea, button {
   width: 18px;
   height: 18px;
   accent-color: var(--amber);
+}
+
+/* The plan (markdown itinerary) box on the trip forms */
+.field textarea.trip-plan-input {
+  min-height: 140px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.field textarea.trip-plan-input[rows="14"] {
+  min-height: 280px;
 }

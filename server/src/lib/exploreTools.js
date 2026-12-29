@@ -20,6 +20,7 @@ const { TRIP_MEMORY_ORDER } = require('../controllers/tripController')
 const { searchPlaces, round2 } = require('./geocoder')
 const { getWeather, rangeProblem, WeatherUnavailable } = require('./weather')
 const { consumeAll, userKey } = require('./limits')
+const { cleanPlan, upcomingWhere, isUpcoming, NAME_MAX, COUNTRIES_MAX, DAYS_MAX, PLAN_NOTES_MAX } = require('./tripPlan')
 
 const MAX_RESULTS = 20
 const JOURNAL_MAX = 300
@@ -108,7 +109,7 @@ const TOOLS = {
     definition: {
       name: 'list_my_trips',
       description:
-        "List the user's own trips, newest first: id, name, start and end dates, countries (ISO alpha-3 codes) and how many memories each has. Use the id with get_trip_details.",
+        "List the user's own trips, newest first: id, name, start and end dates, countries (ISO alpha-3 codes) and how many memories each has. Trips that haven't started yet are marked upcoming: true (planned, not travelled). Use the id with get_trip_details.",
       input_schema: {
         type: 'object',
         properties: {
@@ -133,7 +134,8 @@ const TOOLS = {
         total_trips: total,
         trips: trips.map((t) => ({
           id: t.id, name: t.name, start_date: day(t.startDate), end_date: day(t.endDate),
-          countries: t.countryCodes, memory_count: t._count.memories
+          countries: t.countryCodes, memory_count: t._count.memories,
+          ...(isUpcoming(t) && { upcoming: true })
         }))
       }
     }
@@ -172,6 +174,7 @@ const TOOLS = {
         found: true,
         trip: {
           id, name: trip.name, start_date: day(trip.startDate), end_date: day(trip.endDate), countries: trip.countryCodes,
+          ...(isUpcoming(trip) && { upcoming: true }),
           memory_count: trip._count.memories,
           ...(trip._count.memories > trip.memories.length && { memories_shown: trip.memories.length }),
           memories: trip.memories.map((m) => ({
@@ -254,24 +257,28 @@ const TOOLS = {
     definition: {
       name: 'get_travel_stats',
       description:
-        "Get the user's travel summary: the countries they have marked as visited, how many trips and memories they have, and their first and most recent trip.",
+        "Get the user's travel summary: the countries they have visited, how many trips and memories they have, and their first and most recent trip. Upcoming (planned) trips are left out and only counted in upcoming_trip_count.",
       input_schema: { type: 'object', properties: {}, additionalProperties: false }
     },
     async run(userId, input) {
       knownKeys(input, [])
       const tripSelect = { id: true, name: true, startDate: true, endDate: true }
-      const [visited, trips, memories, first, latest] = await Promise.all([
+      // Travelled trips only: an upcoming trip counts once its start date has passed.
+      const travelled = { userId, NOT: upcomingWhere() }
+      const [visited, trips, upcoming, memories, first, latest] = await Promise.all([
         prisma.visitedCountry.findMany({ where: { userId }, orderBy: { countryName: 'asc' }, select: { countryCode: true, countryName: true } }),
-        prisma.trip.count({ where: { userId } }),
+        prisma.trip.count({ where: travelled }),
+        prisma.trip.count({ where: { userId, ...upcomingWhere() } }),
         prisma.memory.count({ where: { userId } }),
-        prisma.trip.findFirst({ where: { userId }, orderBy: [{ startDate: 'asc' }, { id: 'asc' }], select: tripSelect }),
-        prisma.trip.findFirst({ where: { userId }, orderBy: [{ startDate: 'desc' }, { id: 'desc' }], select: tripSelect })
+        prisma.trip.findFirst({ where: travelled, orderBy: [{ startDate: 'asc' }, { id: 'asc' }], select: tripSelect }),
+        prisma.trip.findFirst({ where: travelled, orderBy: [{ startDate: 'desc' }, { id: 'desc' }], select: tripSelect })
       ])
       const brief = (t) => (t ? { id: t.id, name: t.name, start_date: day(t.startDate), end_date: day(t.endDate) } : null)
       return {
         visited_countries: visited.map((c) => ({ code: c.countryCode, name: c.countryName })),
         visited_country_count: visited.length,
         trip_count: trips,
+        upcoming_trip_count: upcoming,
         memory_count: memories,
         first_trip: brief(first),
         most_recent_trip: brief(latest)
@@ -364,6 +371,47 @@ const TOOLS = {
         throw err
       }
     }
+  },
+
+  propose_trip: {
+    label: 'Drafted a trip plan',
+    definition: {
+      name: 'propose_trip',
+      description:
+        "Propose a trip plan the user can save to their trips with one click. This saves nothing: it checks the plan and shows the user a card with a Save button under your reply. " +
+        `Rules: name up to ${NAME_MAX} characters; 1 to ${COUNTRIES_MAX} ISO 3166-1 alpha-3 country codes (e.g. JPN); real dates, end on or after start, at most ${DAYS_MAX} days; ` +
+        `itinerary_markdown is a day-by-day plan in markdown, up to ${PLAN_NOTES_MAX} characters. If the result has errors, fix them and call it again.`,
+      input_schema: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', maxLength: NAME_MAX, description: 'Trip name, e.g. "Kyoto & Osaka in spring".' },
+          country_codes: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: COUNTRIES_MAX, description: 'ISO 3166-1 alpha-3 codes.' },
+          start_date: { type: 'string', description: 'YYYY-MM-DD' },
+          end_date: { type: 'string', description: 'YYYY-MM-DD' },
+          itinerary_markdown: { type: 'string', maxLength: PLAN_NOTES_MAX, description: 'Day-by-day itinerary in markdown.' }
+        },
+        required: ['name', 'country_codes', 'start_date', 'end_date', 'itinerary_markdown'],
+        additionalProperties: false
+      }
+    },
+    // Only checks; the user saves it with the button (POST /api/explore/plans/save).
+    async run(userId, input) {
+      const { name, country_codes, start_date, end_date, itinerary_markdown } =
+        knownKeys(input, ['name', 'country_codes', 'start_date', 'end_date', 'itinerary_markdown'])
+      const { plan, errors } = cleanPlan({
+        name, countryCodes: country_codes, startDate: start_date, endDate: end_date, itinerary: itinerary_markdown
+      })
+      if (errors) throw new ToolInputError(`The plan needs fixing: ${errors.join(' ')}`)
+      return {
+        ok: true,
+        message: 'The plan is shown to the user as a card with a "Save as trip" button. It is NOT saved until they click it.',
+        plan: {
+          name: plan.name, country_codes: plan.countryCodes, start_date: plan.startDate, end_date: plan.endDate,
+          itinerary_characters: plan.itinerary.length
+        },
+        _plan: plan
+      }
+    }
   }
 }
 
@@ -380,7 +428,10 @@ async function runTool(userId, block) {
   })
   if (!tool) return { block: result(`Unknown tool: ${block.name}`, true), ok: false }
   try {
-    return { block: result(await tool.run(userId, block.input)), ok: true }
+    const data = await tool.run(userId, block.input)
+    // Fields starting with _ are for the server only (e.g. propose_trip's cleaned plan).
+    const visible = Object.fromEntries(Object.entries(data).filter(([k]) => !k.startsWith('_')))
+    return { block: result(visible), ok: true, data }
   } catch (err) {
     if (err instanceof ToolInputError) return { block: result(`Invalid input: ${err.message}`, true), ok: false }
     if (err instanceof ToolUnavailable) return { block: result(err.message, true), ok: false }

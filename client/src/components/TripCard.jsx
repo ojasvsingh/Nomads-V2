@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom'
 import { getFlagEmoji, getCountryName } from '../utils/countries'
-import { formatDate } from '../utils/dates'
+import { formatDate, isUpcoming } from '../utils/dates'
 import './TripCard.css'
 
 function formatRange(startDate, endDate) {
@@ -29,6 +29,7 @@ export default function TripCard({ trip }) {
       </div>
       <div className="trip-card-caption">
         <h3>{trip.name}</h3>
+        {isUpcoming(trip) && <span className="private-badge upcoming-badge trip-card-private">Upcoming</span>}
         {!trip.isPublic && <span className="private-badge trip-card-private">Private</span>}
         <p className="trip-card-meta">
           {flags} {names}

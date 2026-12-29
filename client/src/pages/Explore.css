@@ -345,6 +345,89 @@
   color: var(--terracotta-dark);
 }
 
+/* the trip plan card under a reply */
+.explore-plan {
+  margin-top: 14px;
+  padding: 14px 16px;
+  background: var(--cream);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: var(--shadow-sm);
+  position: relative;
+}
+
+.explore-plan.is-saved {
+  border-color: var(--olive);
+}
+
+.explore-plan-kicker {
+  display: block;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--terracotta-dark);
+}
+
+.explore-plan-name {
+  margin: 2px 0 6px;
+  font-size: 1.1rem;
+  color: var(--ink);
+}
+
+.explore-plan-meta {
+  margin: 0 0 2px;
+  font-size: 0.88rem;
+  color: var(--ink-light);
+}
+
+.explore-plan-note {
+  margin: 10px 0 0;
+  font-size: 0.85rem;
+  color: var(--ink);
+}
+
+.explore-plan-note a,
+.explore-plan-saved a {
+  color: var(--terracotta-dark);
+  font-weight: 700;
+}
+
+.explore-plan-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.explore-plan-actions .btn {
+  padding: 7px 14px;
+  font-size: 0.88rem;
+}
+
+.explore-plan-saved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0 0;
+}
+
+.explore-plan-check {
+  font-weight: 700;
+  color: var(--olive);
+}
+
+.explore-plan-error {
+  margin: 10px 0 0;
+  font-size: 0.85rem;
+}
+
+.explore-waited {
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+
 .explore-thinking {
   margin: 0;
   color: var(--ink-light);

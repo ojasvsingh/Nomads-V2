@@ -6,3 +6,14 @@ export function formatDate(value, options = {}) {
   if (!value) return ''
   return new Date(value).toLocaleDateString(undefined, { ...options, timeZone: 'UTC' })
 }
+
+// Today's calendar date where the viewer is, as "YYYY-MM-DD".
+export function localToday(now = new Date()) {
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+}
+
+// A trip is upcoming until its start date: it starts after today.
+export function isUpcoming(trip, now = new Date()) {
+  return Boolean(trip?.startDate) && String(trip.startDate).slice(0, 10) > localToday(now)
+}

@@ -37,6 +37,7 @@ model Trip {
   isPublic     Boolean  @default(false)
   shareToken   String?  @unique // public link /share/<token>; null = not shared
   sharedAt     DateTime?
+  planNotes    String?   // markdown itinerary, e.g. from an Explore plan
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
   userId       Int

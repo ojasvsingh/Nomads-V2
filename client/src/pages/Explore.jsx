@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useSearchParams, useNavigate, Link } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import ChoiceDialog from '../components/ChoiceDialog'
+import { getFlagEmoji, getCountryName } from '../utils/countries'
+import { formatDate } from '../utils/dates'
 import {
-  listConversations, getConversation, deleteConversation, sendExploreMessage
+  listConversations, getConversation, deleteConversation, sendExploreMessage, savePlan
 } from '../api/explore'
 import './Explore.css'
 
@@ -41,6 +43,75 @@ function whenLabel(value) {
 // eslint-disable-next-line no-unused-vars
 const MarkdownLink = ({ node, ...props }) => <a {...props} target="_blank" rel="noopener noreferrer" />
 
+const planDays = (start, end) => Math.round((Date.parse(end) - Date.parse(start)) / 86400000) + 1
+
+// The plan Claude proposed with a reply, with a button to save it as a trip.
+// plan.status: 'new' (saving creates a trip), 'update' (another plan from
+// this chat was saved; saving updates that trip) or 'saved' (tripId).
+function PlanCard({ plan, conversationId, messageId, onSaved }) {
+  const navigate = useNavigate()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+  const days = planDays(plan.startDate, plan.endDate)
+  const range = `${formatDate(plan.startDate, { month: 'short', day: 'numeric' })} – ${formatDate(plan.endDate, { month: 'short', day: 'numeric', year: 'numeric' })}`
+
+  const save = async () => {
+    if (busy) return
+    setBusy(true)
+    setError(null)
+    try {
+      const res = await savePlan(conversationId, messageId)
+      onSaved(res.data.plans)
+    } catch (err) {
+      setError(errorText(err, "Couldn't save the trip. Please try again."))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const editFirst = () => navigate('/trips/new', {
+    state: { fromPlan: { conversationId, messageId, status: plan.status, plan } },
+  })
+
+  return (
+    <div className={`explore-plan${plan.status === 'saved' ? ' is-saved' : ''}`}>
+      <span className="explore-plan-kicker">Trip plan</span>
+      <h3 className="explore-plan-name">{plan.name}</h3>
+      <p className="explore-plan-meta">
+        {range} · {days} {days === 1 ? 'day' : 'days'}
+      </p>
+      <p className="explore-plan-meta">
+        {plan.countryCodes.map((c) => `${getFlagEmoji(c)} ${getCountryName(c)}`).join(', ')}
+      </p>
+
+      {plan.status === 'saved' ? (
+        <p className="explore-plan-saved">
+          <span className="explore-plan-check">✓ Saved</span>
+          <Link to={`/trips/${plan.tripId}`}>View trip →</Link>
+        </p>
+      ) : (
+        <>
+          {plan.status === 'update' && (
+            <p className="explore-plan-note">
+              You've already saved a plan from this chat as <Link to={`/trips/${plan.tripId}`}>a trip</Link>. Saving
+              this one updates that trip's name, countries, dates and plan.
+            </p>
+          )}
+          <div className="explore-plan-actions">
+            <button type="button" className="btn btn-primary" onClick={save} disabled={busy}>
+              {busy ? 'Saving…' : plan.status === 'update' ? 'Update saved trip' : 'Save as trip'}
+            </button>
+            <button type="button" className="btn btn-secondary" onClick={editFirst} disabled={busy}>
+              Edit details first
+            </button>
+          </div>
+        </>
+      )}
+      {error && <p className="error-text explore-plan-error" role="alert">{error}</p>}
+    </div>
+  )
+}
+
 export default function Explore() {
   const [searchParams, setSearchParams] = useSearchParams()
   const activeId = parseId(searchParams.get('chat'))
@@ -55,6 +126,7 @@ export default function Explore() {
 
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
+  const [waited, setWaited] = useState(0)                 // seconds since the message was sent
   const [pending, setPending] = useState(null)          // { conversationId, text } while Claude answers
   const [sendError, setSendError] = useState(null)      // { text, full }
   const [confirmDelete, setConfirmDelete] = useState(null)
@@ -73,6 +145,29 @@ export default function Explore() {
       .then((res) => { setConversations(res.data); setListState('ready') })
       .catch(() => setListState('error'))
   }, [])
+
+  // Count the seconds while Claude works: tool answers can take a while.
+  useEffect(() => {
+    if (!sending) return
+    const started = Date.now()
+    setWaited(0)
+    const timer = setInterval(() => setWaited(Math.floor((Date.now() - started) / 1000)), 1000)
+    return () => clearInterval(timer)
+  }, [sending])
+
+  // A plan was saved: every plan card in the chat may change (saved, update, new).
+  const applyPlanStatuses = (conversationId, plans) => {
+    setThread((prev) => {
+      if (!prev || prev.id !== conversationId) return prev
+      return {
+        ...prev,
+        messages: prev.messages.map((m) => {
+          const p = m.plan && plans.find((x) => x.messageId === m.id)
+          return p ? { ...m, plan: { ...m.plan, status: p.status, tripId: p.tripId } } : m
+        }),
+      }
+    })
+  }
 
   // Load the open chat (unless it's the one we already have, e.g. just created).
   useEffect(() => {
@@ -305,6 +400,14 @@ export default function Explore() {
                     <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: MarkdownLink }}>{m.text}</ReactMarkdown>
                   </div>
                 )}
+                {m.role === 'assistant' && m.plan && (
+                  <PlanCard
+                    plan={m.plan}
+                    conversationId={thread.id}
+                    messageId={m.id}
+                    onSaved={(plans) => applyPlanStatuses(thread.id, plans)}
+                  />
+                )}
                 {m.role === 'assistant' && m.sources?.some((s) => SOURCE_CREDITS[s]) && (
                   <p className="explore-credits">
                     {m.sources.filter((s) => SOURCE_CREDITS[s]).map((s) => (
@@ -323,7 +426,10 @@ export default function Explore() {
                 </div>
                 <div className="explore-msg explore-msg-assistant is-thinking">
                   <span className="explore-msg-who">Claude</span>
-                  <p className="explore-thinking">Thinking<span aria-hidden="true" className="explore-dots" /></p>
+                  <p className="explore-thinking" role="status">
+                    Working on it<span aria-hidden="true" className="explore-dots" />{' '}
+                    <span className="explore-waited">{waited}s</span>
+                  </p>
                 </div>
               </>
             )}

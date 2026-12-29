@@ -1,9 +1,11 @@
 import { useState, useEffect } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import { getTrip, updateTrip, deleteTrip } from '../api/trips'
 import { uploadPhotos } from '../utils/photoUpload'
 import { getFlagEmoji, getCountryName } from '../utils/countries'
-import { formatDate as formatUTCDate } from '../utils/dates'
+import { formatDate as formatUTCDate, isUpcoming } from '../utils/dates'
 import MemoryCard from '../components/MemoryCard'
 import CountryMultiSelect from '../components/CountryMultiSelect'
 import ChoiceDialog from '../components/ChoiceDialog'
@@ -13,6 +15,12 @@ import TripReplay from '../components/TripReplay'
 import ShareTripDialog from '../components/ShareTripDialog'
 import { buildRoute } from '../utils/tripRoute'
 import './Trip.css'
+
+const PLAN_NOTES_MAX = 8000 // the server's limit
+
+// Links in plan notes open in a new tab.
+// eslint-disable-next-line no-unused-vars
+const MarkdownLink = ({ node, ...props }) => <a {...props} target="_blank" rel="noopener noreferrer" />
 
 function formatDate(date) {
   return formatUTCDate(date, { year: 'numeric', month: 'long', day: 'numeric' })
@@ -56,7 +64,8 @@ export default function Trip() {
       startDate: trip.startDate.split('T')[0],
       endDate: trip.endDate.split('T')[0],
       coverPhoto: trip.coverPhoto || '',
-      isPublic: Boolean(trip.isPublic)
+      isPublic: Boolean(trip.isPublic),
+      planNotes: trip.planNotes || ''
     })
     setEditing(true)
   }
@@ -172,6 +181,7 @@ export default function Trip() {
                 ))} ·{' '}
                 {formatDate(trip.startDate)} – {formatDate(trip.endDate)}
               </p>
+              {isUpcoming(trip) && <span className="private-badge upcoming-badge trip-detail-private">Upcoming</span>}
               {!trip.isPublic && <span className="private-badge trip-detail-private">Private</span>}
               {trip.isPublic && trip.shareToken && <span className="private-badge trip-detail-shared">Link on</span>}
             </div>
@@ -221,6 +231,21 @@ export default function Trip() {
               <input type="file" accept="image/*" onChange={handleCoverPhotoSelect} />
             </div>
 
+            <div className="field">
+              <label htmlFor="planNotes">Plan <span className="photo-count">(optional, markdown)</span></label>
+              <textarea
+                id="planNotes"
+                name="planNotes"
+                className="trip-plan-input"
+                value={form.planNotes}
+                onChange={handleChange}
+                rows={14}
+                maxLength={PLAN_NOTES_MAX}
+                placeholder={'## Day 1\n- Arrive, check in\n- Evening walk'}
+              />
+              <p className="trip-plan-count">{form.planNotes.length} / {PLAN_NOTES_MAX}</p>
+            </div>
+
             <label className="memory-form-toggle">
               <input
                 type="checkbox"
@@ -237,6 +262,15 @@ export default function Trip() {
               <button type="button" className="btn btn-secondary" onClick={() => setEditing(false)}>Cancel</button>
             </div>
           </form>
+        )}
+
+        {!editing && trip.planNotes && (
+          <details className="trip-plan" open>
+            <summary>Plan</summary>
+            <div className="trip-plan-body">
+              <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: MarkdownLink }}>{trip.planNotes}</ReactMarkdown>
+            </div>
+          </details>
         )}
 
         {!editing && (
