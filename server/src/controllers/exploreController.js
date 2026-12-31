@@ -4,6 +4,7 @@ const { consumeAll, refundAll, sendTooMany, userKey, ALL } = require('../lib/lim
 const { TOOL_DEFINITIONS, runTool, toolLabel, toolSources } = require('../lib/exploreTools')
 const { cleanPlan } = require('../lib/tripPlan')
 const { tripResponse } = require('../lib/photos')
+const { blockUnverified } = require('../lib/emailVerification')
 
 const MESSAGE_MAX = 1000        // characters in one message
 const CONVERSATION_MAX = 40     // messages the user can see (theirs and Claude's replies) in one chat
@@ -342,6 +343,7 @@ exports.sendMessage = async (req, res) => {
   const userId = req.user.id
   let history = []
   try {
+    if (await blockUnverified(req, res, 'use Explore')) return
     if (!isNew) {
       const conversation = await prisma.exploreConversation.findFirst({
         where: { id: conversationId, userId },

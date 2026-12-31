@@ -31,4 +31,8 @@ function parseTrustProxy(raw) {
 }
 const TRUST_PROXY = parseTrustProxy(process.env.TRUST_PROXY)
 
-module.exports = { CLIENT_ORIGINS, TRUST_PROXY, PORT: process.env.PORT || 5001 }
+// The website's address, used for links and the logo in emails. Defaults to
+// the first CLIENT_ORIGIN.
+const APP_URL = (process.env.APP_URL || CLIENT_ORIGINS[0] || 'http://localhost:5173').trim().replace(/\/+$/, '')
+
+module.exports = { CLIENT_ORIGINS, TRUST_PROXY, APP_URL, PORT: process.env.PORT || 5001 }

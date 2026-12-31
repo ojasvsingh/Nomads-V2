@@ -1,0 +1,84 @@
+.verify-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  padding: 8px 16px;
+  background: var(--navy);
+  color: var(--paper);
+  font-size: 0.88rem;
+  line-height: 1.4;
+}
+
+.verify-banner-text {
+  margin: 0;
+  text-align: center;
+}
+
+.verify-banner-detail {
+  opacity: 0.85;
+}
+
+.verify-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.verify-banner-button {
+  padding: 4px 12px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  font-family: var(--font-body);
+  color: var(--navy-dark);
+  background: var(--amber);
+  border: none;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.verify-banner-button:hover:not(:disabled) {
+  background: var(--paper);
+}
+
+.verify-banner-button:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.verify-banner-notice {
+  font-size: 0.8rem;
+}
+
+.verify-banner-notice.is-error {
+  color: #f6c3b3;
+}
+
+.verify-banner.is-flashing {
+  animation: verify-banner-flash 0.8s ease-in-out 2;
+}
+
+@keyframes verify-banner-flash {
+  0%, 100% { background: var(--navy); }
+  50% { background: var(--terracotta); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .verify-banner.is-flashing {
+    animation: none;
+    box-shadow: inset 0 -3px 0 var(--amber);
+  }
+}
+
+@media (max-width: 600px) {
+  .verify-banner {
+    font-size: 0.82rem;
+    padding: 8px 12px;
+  }
+
+  .verify-banner-detail {
+    display: none;
+  }
+}

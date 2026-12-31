@@ -3,6 +3,7 @@ const { coverToFilename, tripResponse } = require('../lib/photos')
 const { isUploadFilename } = require('../lib/storage')
 const { placeFieldsError, placeData } = require('../lib/memoryPlace')
 const { cleanPlanNotes } = require('../lib/tripPlan')
+const { blockUnverified } = require('../lib/emailVerification')
 
 // isPublic / makeMemoriesPublic are optional, but must be true or false when sent.
 const optionalBoolError = (body, keys) => {
@@ -36,6 +37,7 @@ exports.createTrip = async (req, res) => {
   }
 
   try {
+    if (isPublic === true && await blockUnverified(req, res, 'make trips public')) return
     const trip = await prisma.trip.create({
       data: {
         name,
@@ -119,6 +121,7 @@ exports.importTrip = async (req, res) => {
   const cover = ordered.find((m) => m.photos.length > 0)?.photos[0] || null
 
   try {
+    if (tripPublic && await blockUnverified(req, res, 'make trips public')) return
     const result = await prisma.$transaction(async (tx) => {
       const trip = await tx.trip.create({
         data: {
@@ -237,6 +240,9 @@ exports.updateTrip = async (req, res) => {
       return res.status(400).json({ error: 'End date cannot be before start date' })
 
     const nextPublic = isPublic === undefined ? trip.isPublic : isPublic
+    // Making a private trip public, or its memories public, needs a confirmed email.
+    const makingPublic = (nextPublic && !trip.isPublic) || (makeMemoriesPublic === true && nextPublic)
+    if (makingPublic && await blockUnverified(req, res, 'make trips public')) return
     const updated = await prisma.$transaction(async (tx) => {
       const saved = await tx.trip.update({
         where: { id: trip.id },

@@ -15,11 +15,14 @@ import TripImport from './pages/TripImport'
 import Map from './pages/Map'
 import Explore from './pages/Explore'
 import SharedTrip from './pages/SharedTrip'
+import VerifyEmail from './pages/VerifyEmail'
+import VerifyEmailBanner from './components/VerifyEmailBanner'
 
 // Shared layout: the navbar above whichever page the route renders.
 function Layout() {
   return (
     <>
+      <VerifyEmailBanner />
       <Navbar />
       <Outlet />
     </>
@@ -36,6 +39,8 @@ const router = createBrowserRouter(createRoutesFromElements(
     {/* Public: shared trip links work logged in or out */}
     <Route path="/share/:token" element={<SharedTrip />} />
     <Route path="/register" element={<Register />} />
+    {/* Public: the emailed link may be opened logged in or out */}
+    <Route path="/verify-email" element={<VerifyEmail />} />
     <Route path="/dashboard" element={
       <ProtectedRoute>
         <Dashboard />

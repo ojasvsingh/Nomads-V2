@@ -18,12 +18,15 @@ model User {
   bio          String?
   avatarUrl    String?
   isPrivate    Boolean  @default(false)
+  emailVerifiedAt DateTime? // null until the emailed link is opened
+  welcomeSentAt   DateTime? // set once, so the welcome email never goes twice
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
   memories         Memory[]
   visitedCountries VisitedCountry[]
   exploreSessions  ExploreSession[]
   exploreConversations ExploreConversation[]
+  emailVerificationTokens EmailVerificationToken[]
   trips            Trip[]
 }
 
@@ -130,4 +133,17 @@ model UsageCounter {
 
   @@id([key, windowStart])
   @@index([expiresAt])
+}
+
+// A link sent to confirm a user's email. Only the SHA-256 hash of the token
+// is stored; the token itself exists only in the email.
+model EmailVerificationToken {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
 }

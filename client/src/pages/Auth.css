@@ -53,3 +53,32 @@
   font-size: 0.82rem;
   color: var(--ink-light);
 }
+
+.auth-notice {
+  margin: 12px 0 0;
+  font-size: 0.9rem;
+  color: var(--olive);
+  font-weight: 700;
+}
+
+.auth-email {
+  display: inline-block;
+  margin: 2px 0 0;
+  font-weight: 700;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.auth-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.auth-actions .btn {
+  width: 100%;
+}
+
+.verify-card .error-text {
+  margin: 12px 0 0;
+}

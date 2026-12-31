@@ -1,6 +1,7 @@
 const prisma = require('../lib/prisma')
 const { photosToFilenames, memoryResponse } = require('../lib/photos')
 const { placeFieldsError, placeData } = require('../lib/memoryPlace')
+const { blockUnverified } = require('../lib/emailVerification')
 
 //creates a new memory with country title and date, saves it to db with user id from the middleware auth
 exports.createMemory = async (req, res) => {
@@ -26,6 +27,7 @@ exports.createMemory = async (req, res) => {
   }
 
   try {
+    if (isPublic && await blockUnverified(req, res, 'make memories public')) return
     if (tripId) {
       const trip = await prisma.trip.findUnique({ where: { id: parseInt(tripId) } })
       if (!trip || trip.userId !== req.user.id)
@@ -128,6 +130,8 @@ exports.updateMemory = async (req, res) => {
 
     if (visitedAt && new Date(visitedAt) > new Date())
       return res.status(400).json({ error: 'Visit date cannot be in the future' })
+
+    if (isPublic && !memory.isPublic && await blockUnverified(req, res, 'make memories public')) return
 
     const nextStart = visitedAt ? new Date(visitedAt) : memory.visitedAt
     if (visitedAtEnd && new Date(visitedAtEnd) < nextStart)

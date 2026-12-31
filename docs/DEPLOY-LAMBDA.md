@@ -76,7 +76,12 @@ Then:
 | `S3_BUCKET` | photo bucket name | no |
 | `CLIENT_ORIGIN` | your website's address, e.g. `https://nomads.example`. Comma-separate several, no trailing slash | no |
 | `TRUST_PROXY` | `1` | no |
+| `APP_URL` | your website's address, e.g. `https://nomads.example`, no trailing slash. Used for links and the logo in emails; defaults to the first `CLIENT_ORIGIN` | no |
+| `EMAIL_USER` | the Gmail address emails are sent from | no |
+| `EMAIL_APP_PASSWORD` | a Google **app password** for that account (needs 2-Step Verification), not the account password | **yes** |
+| `EMAIL_FROM_NAME` | sender name, e.g. `Nomads` | no |
 
+- **Email:** without `EMAIL_USER` and `EMAIL_APP_PASSWORD` nothing is sent, and confirmation links only appear in the CloudWatch logs, so new users can't confirm their email. Gmail allows about 500 emails a day from a personal account.
 - **`AWS_REGION`:** don't add it. Lambda sets it automatically to the function's region (us-east-2), and the console won't accept it. The bucket must be in the same region.
 - **`TRUST_PROXY=1`:** a function URL adds the visitor's real IP as the **last** `X-Forwarded-For` entry; earlier entries come from the visitor and can be faked. `1` trusts exactly that last hop, so per-IP limits see the real address.
   - Without it, every request looks like it comes from the adapter, and per-IP limits apply to everyone together.
@@ -98,6 +103,8 @@ Then:
 | `LIMIT_PHOTO_UPLOADS_PER_USER_PER_DAY` | `200` | no |
 | `LIMIT_PLACE_LOOKUPS_PER_USER_PER_DAY` | `300` | no |
 | `LIMIT_SHARED_TRIP_VIEWS_PER_IP_PER_HOUR` | `300` | no |
+| `LIMIT_VERIFY_EMAILS_PER_USER_PER_HOUR` | `3`: confirmation emails per user (signup and resends) | no |
+| `LIMIT_VERIFY_EMAILS_TOTAL_PER_DAY` | `80`: confirmation emails for the whole app | no |
 
 **Don't set:** `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` or `AWS_REGION`, for the reasons above.
 

@@ -50,6 +50,14 @@ const DEFINITIONS = {
     env: 'LIMIT_SHARED_TRIP_VIEWS_PER_IP_PER_HOUR', limit: 300, windowMs: HOUR,
     message: () => 'Too many shared trips have been opened from your network. Please try again in a little while.'
   },
+  verifyEmailUser: {
+    env: 'LIMIT_VERIFY_EMAILS_PER_USER_PER_HOUR', limit: 3, windowMs: HOUR,
+    message: () => "We've sent you a few confirmation emails already. Please check your inbox (and spam folder), or try again in an hour."
+  },
+  verifyEmailGlobal: {
+    env: 'LIMIT_VERIFY_EMAILS_TOTAL_PER_DAY', limit: 80, windowMs: DAY,
+    message: () => "We can't send more confirmation emails today. Please try again tomorrow."
+  },
   placesUser: {
     env: 'LIMIT_PLACE_LOOKUPS_PER_USER_PER_DAY', limit: 300, windowMs: DAY,
     message: (l) => `You've reached today's limit of ${l} place lookups. You can look up more places tomorrow.`

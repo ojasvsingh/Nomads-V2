@@ -2,12 +2,44 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { register } from '../api/auth'
 import useAuthStore from '../store/authStore'
+import useResendVerification, { resendLabel, startResendCooldown } from '../hooks/useResendVerification'
 import './Auth.css'
+
+// After signup: the confirmation email went out (or didn't); resend or carry on.
+function CheckEmail({ email, sent }) {
+  const navigate = useNavigate()
+  const resendState = useResendVerification()
+  const { resend, sending, cooldown, notice } = resendState
+  return (
+    <div className="page auth-page">
+      <div className="card auth-card verify-card">
+        <div className="auth-logo" aria-hidden="true">✉️</div>
+        <h1>Check your email</h1>
+        <p className="auth-subtitle">
+          {sent ? "We've sent a confirmation link to" : "We couldn't send the confirmation email just now. Use Resend to try again. It goes to"}
+          <br />
+          <span className="auth-email">{email}</span>
+          <br />
+          Open it to unlock Explore and sharing. The link lasts 24 hours.
+        </p>
+        <div className="auth-actions">
+          <button type="button" className="btn btn-primary" onClick={() => navigate('/dashboard')}>Continue to Nomads</button>
+          <button type="button" className="btn btn-secondary" onClick={resend} disabled={sending || cooldown > 0}>
+            {resendLabel({ sending, cooldown }) === 'Resend' ? 'Resend the email' : resendLabel({ sending, cooldown })}
+          </button>
+        </div>
+        {notice && <p className={notice.kind === 'error' ? 'error-text' : 'auth-notice'} role="status">{notice.text}</p>}
+        <p className="auth-switch">Can't find it? Check your spam folder.</p>
+      </div>
+    </div>
+  )
+}
 
 export default function Register() {
   const [form, setForm] = useState({ email: '', username: '', password: '' })
   const [error, setError] = useState(null)
   const [loading, setLoading] = useState(false)
+  const [signedUp, setSignedUp] = useState(null) // { email, sent }
   const setAuth = useAuthStore((state) => state.setAuth)
   const navigate = useNavigate()
 
@@ -22,13 +54,20 @@ export default function Register() {
     try {
       const res = await register(form)
       setAuth(res.data.user, res.data.token)
-      navigate('/dashboard')
+      if (res.data.user.emailVerified === false) {
+        if (res.data.verificationEmailSent) startResendCooldown() // the first email just went out
+        setSignedUp({ email: res.data.user.email, sent: Boolean(res.data.verificationEmailSent) })
+      } else {
+        navigate('/dashboard')
+      }
     } catch (err) {
       setError(err.response?.data?.error || 'Something went wrong')
     } finally {
       setLoading(false)
     }
   }
+
+  if (signedUp) return <CheckEmail email={signedUp.email} sent={signedUp.sent} />
 
   return (
     <div className="page auth-page">

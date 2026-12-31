@@ -9,6 +9,7 @@
 // memories that pass the visibility rule (lib/visibility.js).
 
 const crypto = require('crypto')
+const { blockUnverified } = require('../lib/emailVerification')
 const prisma = require('../lib/prisma')
 const { toUrl } = require('../lib/storage')
 const { memoryVisibleToOthersWhere } = require('../lib/visibility')
@@ -75,6 +76,7 @@ exports.createShare = async (req, res) => {
   try {
     const trip = await ownTrip(req, res)
     if (!trip) return
+    if (await blockUnverified(req, res, 'share trips')) return
     const shared = trip.shareToken ? trip : await saveNewToken(trip.id)
     res.json(await shareStatus(shared))
   } catch (err) {
@@ -87,6 +89,7 @@ exports.regenerateShare = async (req, res) => {
   try {
     const trip = await ownTrip(req, res)
     if (!trip) return
+    if (await blockUnverified(req, res, 'share trips')) return
     res.json(await shareStatus(await saveNewToken(trip.id)))
   } catch (err) {
     console.error('Regenerate share link error:', err)

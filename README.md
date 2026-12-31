@@ -151,6 +151,7 @@ Counted in Postgres (the `UsageCounter` table), so they hold across server insta
 | Photo upload permissions | 200 photos a day per user | `LIMIT_PHOTO_UPLOADS_PER_USER_PER_DAY` |
 | Place lookups and searches | 300 a day per user | `LIMIT_PLACE_LOOKUPS_PER_USER_PER_DAY` |
 | Opening shared trip links | 300 an hour per IP | `LIMIT_SHARED_TRIP_VIEWS_PER_IP_PER_HOUR` |
+| Confirmation emails | 3 an hour per user, 80 a day for the app | `LIMIT_VERIFY_EMAILS_PER_USER_PER_HOUR`, `LIMIT_VERIFY_EMAILS_TOTAL_PER_DAY` |
 
 ### Going Live
 

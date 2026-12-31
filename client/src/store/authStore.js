@@ -11,6 +11,9 @@ const useAuthStore = create((set) => ({
         set({user, token})
     },
 
+    // Updates the user (e.g. after confirming their email) without touching the token.
+    setUser: (user) => set({ user }),
+
     logout: () => {
         localStorage.removeItem('token')
         set({user:null, token:null})
