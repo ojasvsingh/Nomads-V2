@@ -253,7 +253,15 @@ input, select, textarea, button {
   background: rgba(138, 139, 92, 0.1);
 }
 
-.upcoming-badge + .private-badge {
+/* A trip going on today */
+.now-badge {
+  color: var(--terracotta-dark);
+  border-color: var(--terracotta);
+  background: rgba(194, 102, 74, 0.1);
+}
+
+.upcoming-badge + .private-badge,
+.now-badge + .private-badge {
   margin-left: 6px;
 }
 

@@ -8,7 +8,22 @@ import { getTrips } from '../api/trips'
 import MemoryCard from '../components/MemoryCard'
 import TripCard from '../components/TripCard'
 import { formatDate } from '../utils/dates'
+import { groupTrips } from '../utils/tripGroups'
 import './Dashboard.css'
+
+// A dashboard section: heading, "View all" link, then the cards, or a short
+// friendly line when there's nothing to show.
+function DashboardSection({ id, title, viewAll, loading, loadingText, empty, children }) {
+  return (
+    <section className="dashboard-recent" aria-labelledby={id}>
+      <div className="dashboard-recent-header">
+        <h2 id={id}>{title}</h2>
+        <Link to={viewAll} aria-label={`View all: ${title}`}>View all →</Link>
+      </div>
+      {loading ? <p className="dashboard-empty">{loadingText}</p> : (children || <p className="dashboard-empty">{empty}</p>)}
+    </section>
+  )
+}
 
 export default function Dashboard() {
   const user = useAuthStore((state) => state.user)
@@ -42,8 +57,13 @@ export default function Dashboard() {
     load()
   }, [])
 
-  const recentMemories = memories.slice(0, 3)
-  const recentTrips = trips.slice(0, 3)
+  // Same split as My Trips: happening now first, then ended trips (newest
+  // first); upcoming trips only in their own section.
+  const groups = groupTrips(trips)
+  const startedCount = groups.current.length + groups.past.length
+  const recentTrips = [...groups.current, ...groups.past].slice(0, 3)
+  const upcomingTrips = groups.upcoming.slice(0, 3)
+  const recentMemories = memories.slice(0, 4)
   const mostRecent = memories[0]
   const displayName = user?.displayName || user?.username || 'traveler'
 
@@ -60,8 +80,11 @@ export default function Dashboard() {
           <span className="stat-label">Memories Logged</span>
         </div>
         <div className="card stat-card">
-          <span className="stat-value">{trips.length}</span>
+          <span className="stat-value">{startedCount}</span>
           <span className="stat-label">Trips</span>
+          {groups.upcoming.length > 0 && (
+            <span className="stat-note">+{groups.upcoming.length} planned</span>
+          )}
         </div>
         <div className="card stat-card">
           <span className="stat-value">{countriesVisited}</span>
@@ -85,53 +108,32 @@ export default function Dashboard() {
         <Link to="/explore" className="btn btn-secondary">✈ Explore Trips</Link>
       </div>
 
-      <section className="dashboard-recent">
-        <div className="dashboard-recent-header">
-          <h2>Recent Trips</h2>
-          {trips.length > 3 && <Link to="/trips">See all trips →</Link>}
-        </div>
-
-        {loading && <p>Loading your trips…</p>}
-
-        {!loading && trips.length === 0 && (
-          <div className="card empty-state">
-            <p>No trips yet. Pick some photos and we'll sort them into a trip for you.</p>
-            <Link to="/trips/import" className="btn btn-primary">Import a trip from photos</Link>
-          </div>
-        )}
-
-        {!loading && recentTrips.length > 0 && (
+      <DashboardSection id="dash-recent-trips" title="Recent Trips" viewAll="/trips" loading={loading} loadingText="Loading your trips…"
+        empty={<>No trips yet. <Link to="/trips/new">Add a trip →</Link></>}>
+        {recentTrips.length > 0 && (
           <div className="memory-grid">
-            {recentTrips.map((trip) => (
-              <TripCard key={trip.id} trip={trip} />
-            ))}
+            {recentTrips.map((trip) => <TripCard key={trip.id} trip={trip} />)}
           </div>
         )}
-      </section>
+      </DashboardSection>
 
-      <section className="dashboard-recent">
-        <div className="dashboard-recent-header">
-          <h2>Recent Memories</h2>
-          {memories.length > 3 && <Link to="/memories">See all memories →</Link>}
-        </div>
-
-        {loading && <p>Loading your memories…</p>}
-
-        {!loading && memories.length === 0 && (
-          <div className="card empty-state">
-            <p>You haven't logged any memories yet. Your scrapbook is waiting.</p>
-            <Link to="/memories/create" className="btn btn-primary">Create your first memory</Link>
+      <DashboardSection id="dash-recent-memories" title="Recent Memories" viewAll="/memories" loading={loading} loadingText="Loading your memories…"
+        empty={<>No memories yet. <Link to="/memories/create">Add a memory →</Link></>}>
+        {recentMemories.length > 0 && (
+          <div className="memory-grid dashboard-memory-grid">
+            {recentMemories.map((memory) => <MemoryCard key={memory.id} memory={memory} />)}
           </div>
         )}
+      </DashboardSection>
 
-        {!loading && recentMemories.length > 0 && (
+      <DashboardSection id="dash-upcoming-trips" title="Upcoming Trips" viewAll="/trips" loading={loading} loadingText="Loading your trips…"
+        empty={<>Nothing planned yet. <Link to="/explore">Plan a trip in Explore →</Link></>}>
+        {upcomingTrips.length > 0 && (
           <div className="memory-grid">
-            {recentMemories.map((memory) => (
-              <MemoryCard key={memory.id} memory={memory} />
-            ))}
+            {upcomingTrips.map((trip) => <TripCard key={trip.id} trip={trip} />)}
           </div>
         )}
-      </section>
+      </DashboardSection>
     </div>
   )
 }

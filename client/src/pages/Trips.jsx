@@ -2,24 +2,8 @@ import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { getTrips } from '../api/trips'
 import TripCard from '../components/TripCard'
-import { tripPhase } from '../utils/dates'
+import { groupTrips } from '../utils/tripGroups'
 import './Trips.css'
-
-const day = (value) => String(value || '').slice(0, 10)
-const byStart = (a, b) => day(a.startDate).localeCompare(day(b.startDate)) || a.id - b.id
-// Most recently ended first; then the later start, then the newer trip.
-const byNewest = (a, b) =>
-  day(b.endDate).localeCompare(day(a.endDate)) || day(b.startDate).localeCompare(day(a.startDate)) || b.id - a.id
-
-// Splits trips into happening now, upcoming (soonest first) and past (newest first).
-function groupTrips(trips, now = new Date()) {
-  const groups = { current: [], upcoming: [], past: [] }
-  for (const trip of trips) groups[tripPhase(trip, now)].push(trip)
-  groups.current.sort(byStart)
-  groups.upcoming.sort(byStart)
-  groups.past.sort(byNewest)
-  return groups
-}
 
 // "1 happening now · 2 upcoming · 3 past", leaving out empty groups.
 function summary(groups) {

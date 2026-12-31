@@ -100,3 +100,42 @@
   text-decoration: none;
   white-space: nowrap;
 }
+
+/* "+1 planned" under the Trips count */
+.stat-note {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--olive);
+}
+
+/* A section with nothing to show yet */
+.dashboard-empty {
+  margin: 0;
+  padding: 18px 20px;
+  color: var(--ink-light);
+  background: var(--paper);
+  border: 1px dashed var(--border-strong);
+  border-radius: 10px;
+}
+
+.dashboard-empty a {
+  font-weight: 700;
+  color: var(--terracotta-dark);
+  white-space: nowrap;
+}
+
+/* Four memories fit across on a laptop; two across on phones */
+@media (max-width: 600px) {
+  .dashboard-recent + .dashboard-recent {
+    margin-top: 32px;
+  }
+
+  .dashboard-recent-header h2 {
+    font-size: 1.45rem;
+  }
+
+  .dashboard-memory-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 22px 14px;
+  }
+}

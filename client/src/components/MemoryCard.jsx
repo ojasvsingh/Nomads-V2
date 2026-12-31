@@ -38,7 +38,7 @@ export default function MemoryCard({ memory, onDelete }) {
       <div className="memory-card-caption">
         <h3>{memory.title}</h3>
         <p className="memory-card-meta">
-          {getFlagEmoji(memory.countryCode)} {memory.country}
+          {getFlagEmoji(memory.countryCode)} {memory.city ? `${memory.city}, ${memory.country}` : memory.country}
         </p>
         <p className="memory-card-date">
           {formatDate(memory.visitedAt, { year: 'numeric', month: 'short', day: 'numeric' })}
